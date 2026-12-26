@@ -34,6 +34,7 @@ import { hideHint, hint } from "../lib/ui/hint";
 import { menuRows } from "../lib/ui/menu-rows";
 import { captionField } from "./caption";
 import { menuItem, popover } from "./codeblock";
+import { paddedWidth } from "./convert";
 import { parseMarkdown, tableFromMarkdown } from "./markdown";
 import { type BlockAttrs, blockType, cellType, rowType, schema, tableType } from "./schema";
 import { forEachBlock } from "./tree";
@@ -69,13 +70,20 @@ export function inTable(state: EditorState): boolean {
   return cellAt(state.selection.$from) !== null;
 }
 
-/** Where cell (`row`, `col`) of the table at `pos` starts. */
+/** A table's columns: as many as its longest row. (Rows differ only in a table too big to pad.) */
+function columnsOf(table: Node): number {
+  let n = 0;
+  table.forEach((r) => (n = Math.max(n, r.childCount)));
+  return n;
+}
+
+/** Where cell (`row`, `col`) of the table at `pos` starts; the row's last cell when it's shorter. */
 export function cellPos(table: Node, pos: number, row: number, col: number): number {
   let at = pos + 1;
   for (let r = 0; r < row; r++) at += table.child(r).nodeSize;
   const tr = table.child(row);
   at += 1;
-  for (let c = 0; c < col; c++) at += tr.child(c).nodeSize;
+  for (let c = 0; c < Math.min(col, tr.childCount - 1); c++) at += tr.child(c).nodeSize;
   return at;
 }
 
@@ -93,12 +101,12 @@ function gridOf(table: Node): Grid {
 }
 
 function width(grid: Grid): number {
-  return Math.max(1, ...grid.map((r) => r.length));
+  return grid.reduce((w, r) => Math.max(w, r.length), 1);
 }
 
 function rowsOf(grid: Grid): Node[] {
-  const w = width(grid);
-  return grid.map((r) => rowType.create(null, Array.from({ length: w }, (_, c) => cellType.create(null, r[c] ?? Fragment.empty))));
+  const w = paddedWidth(grid);
+  return grid.map((r) => rowType.create(null, Array.from({ length: Math.max(w, r.length) }, (_, c) => cellType.create(null, r[c] ?? Fragment.empty))));
 }
 
 /** An empty table of `rows` × `cols`. */
@@ -173,7 +181,7 @@ function setWidths(tr: Transaction, pos: number, widths: number[]): Transaction 
 function keepingWidths(state: EditorState, pos: number, change: Change, move: (widths: number[]) => void): Transaction | null {
   const table = state.doc.nodeAt(pos);
   const kind = table && ((table.attrs as BlockAttrs).kind as TableKind);
-  const before = kind?.widths?.length ? widthsOf(kind, table!.child(0).childCount) : null;
+  const before = kind?.widths?.length ? widthsOf(kind, columnsOf(table!)) : null;
   const tr = rebuild(state, pos, change);
   if (!tr || !before || tr.doc.nodeAt(pos)?.type !== tableType) return tr;
   move(before);
@@ -192,7 +200,7 @@ export const ops = {
       state,
       pos,
       (g) => {
-        for (const r of g) r.splice(at, 0, Fragment.empty);
+        for (const r of g) if (at <= r.length) r.splice(at, 0, Fragment.empty);
         return { grid: g, row: 0, col: at };
       },
       (w) => w.splice(at, 0, 0),
@@ -208,7 +216,7 @@ export const ops = {
       pos,
       (g) => {
         for (const r of g) r.splice(at, 1);
-        return { grid: width(g) === 0 || g[0]!.length === 0 ? [] : g, row: 0, col: Math.max(0, at - 1) };
+        return { grid: g.every((r) => r.length === 0) ? [] : g, row: 0, col: Math.max(0, at - 1) };
       },
       (w) => w.splice(at, 1),
     ),
@@ -225,7 +233,7 @@ export const ops = {
       (g) => {
         for (const r of g) {
           const [c] = r.splice(from, 1);
-          r.splice(to, 0, c!);
+          r.splice(to, 0, c ?? Fragment.empty);
         }
         return { grid: g, row: 0, col: to };
       },
@@ -244,7 +252,7 @@ export const ops = {
       state,
       pos,
       (g) => {
-        for (const r of g) r.splice(at + 1, 0, r[at]!);
+        for (const r of g) if (at < r.length) r.splice(at + 1, 0, r[at]!);
         return { grid: g, row: 0, col: at + 1 };
       },
       (w) => w.splice(at + 1, 0, w[at] ?? 0),
@@ -258,7 +266,7 @@ export const ops = {
     }),
   clearColumn: (state: EditorState, pos: number, at: number) =>
     rebuild(state, pos, (g) => {
-      for (const r of g) r[at] = Fragment.empty;
+      for (const r of g) if (at < r.length) r[at] = Fragment.empty;
       return { grid: g, row: 0, col: at };
     }),
   /** Turns the header row or column on or off. */
@@ -316,7 +324,8 @@ function spanOf(doc: Node, anchor: number, head: number): { pos: number; table: 
 /** Where each cell of `rect` starts, row by row. */
 function cellsIn(table: Node, pos: number, rect: Rect): number[] {
   const out: number[] = [];
-  for (let r = rect.top; r <= rect.bottom; r++) for (let c = rect.left; c <= rect.right; c++) out.push(cellPos(table, pos, r, c));
+  for (let r = rect.top; r <= rect.bottom; r++)
+    for (let c = rect.left; c <= Math.min(rect.right, table.child(r).childCount - 1); c++) out.push(cellPos(table, pos, r, c));
   return out;
 }
 
@@ -371,8 +380,8 @@ export class CellSelection extends Selection {
     const rows: Node[] = [];
     for (let r = rect.top; r <= rect.bottom; r++) {
       const cells: Node[] = [];
-      for (let c = rect.left; c <= rect.right; c++) cells.push(table.child(r).child(c));
-      rows.push(rowType.create(null, cells));
+      for (let c = rect.left; c <= Math.min(rect.right, table.child(r).childCount - 1); c++) cells.push(table.child(r).child(c));
+      rows.push(rowType.create(null, cells.length ? cells : [cellType.create()]));
     }
     const copied = tableType.create(
       { ...table.attrs, id: null, kind: { ...kind, headerRow: kind.headerRow && rect.top === 0, headerColumn: kind.headerColumn && rect.left === 0 } },
@@ -403,7 +412,7 @@ function anchorCellOf(state: EditorState): CellAt | null {
 export function selectLine(state: EditorState, pos: number, axis: "row" | "col", index: number): Transaction | null {
   const table = state.doc.nodeAt(pos);
   if (!table || table.type !== tableType) return null;
-  const last = axis === "row" ? table.child(0).childCount - 1 : table.childCount - 1;
+  const last = axis === "row" ? table.child(index).childCount - 1 : table.childCount - 1;
   const from = axis === "row" ? cellPos(table, pos, index, 0) : cellPos(table, pos, 0, index);
   const to = axis === "row" ? cellPos(table, pos, index, last) : cellPos(table, pos, last, index);
   const sel = CellSelection.of(state.doc, from, to);
@@ -424,7 +433,7 @@ function cellKeys(view: EditorView, e: KeyboardEvent, sel: CellSelection): boole
   const { state } = view;
   const { pos, table, head } = sel.span();
   const rows = table.childCount;
-  const cols = table.child(0).childCount;
+  const cols = columnsOf(table);
   const mod = e.metaKey || e.ctrlKey;
   const go = (row: number, col: number, extend: boolean) => {
     const r = Math.max(0, Math.min(row, rows - 1));
@@ -479,7 +488,7 @@ function extendToCells(view: EditorView, e: KeyboardEvent, at: CellAt): boolean 
   else if (e.key === "ArrowUp" && view.endOfTextblock("up")) row--;
   else if (e.key === "ArrowDown" && view.endOfTextblock("down")) row++;
   else return false;
-  if (row < 0 || col < 0 || row >= at.table.childCount || col >= at.table.child(0).childCount) return false;
+  if (row < 0 || col < 0 || row >= at.table.childCount || col >= columnsOf(at.table)) return false;
   const anchor = anchorCellOf(state);
   if (!anchor || anchor.pos !== at.pos) return false;
   const sel = CellSelection.of(state.doc, anchor.cell, cellPos(at.table, at.pos, row, col));
@@ -554,10 +563,11 @@ function leave(state: EditorState, pos: number, dir: -1 | 1): Transaction | null
 
 /** The cell after (or before) this one, row by row; null past the table's ends. */
 function step(at: CellAt, dir: -1 | 1): { row: number; col: number } | null {
-  const cols = at.table.child(0).childCount;
-  const i = at.row * cols + at.col + dir;
-  if (i < 0 || i >= at.table.childCount * cols) return null;
-  return { row: Math.floor(i / cols), col: i % cols };
+  const col = at.col + dir;
+  if (col >= 0 && col < at.table.child(at.row).childCount) return { row: at.row, col };
+  const row = at.row + dir;
+  if (row < 0 || row >= at.table.childCount) return null;
+  return { row, col: dir > 0 ? 0 : at.table.child(row).childCount - 1 };
 }
 
 /** Moves to cell (`row`, `col`) of the table, keeping the caret's left as near as it can. */
@@ -738,13 +748,12 @@ function flatten(slice: Slice): Fragment | null {
 /** Pastes a grid into the table from cell `at` on, growing the table to hold it. */
 function pasteGrid(tr: Transaction, at: CellAt, pasted: Grid): Transaction | null {
   return rebuildIn(tr, at.pos, (g) => {
-    const cols = width(g);
     pasted.forEach((row, i) => {
       const r = at.row + i;
-      while (g.length <= r) g.push(blank(cols));
+      while (g.length <= r) g.push([]);
       row.forEach((content, j) => {
         const c = at.col + j;
-        for (const each of g) while (each.length <= c) each.push(Fragment.empty);
+        while (g[r]!.length < c) g[r]!.push(Fragment.empty);
         g[r]![c] = content;
       });
     });
@@ -792,16 +801,15 @@ function handlePaste(view: EditorView, event: ClipboardEvent, pasted: Slice): bo
 const key = new PluginKey("tables");
 
 /**
- * Every row as long as the longest: what a paste, or a selection deleted across cells, may
- * break. Only tables are looked at, so a page without one costs a walk over its blocks.
+ * Every row as long as the longest (or as `paddedWidth` says): what a paste, or a selection
+ * deleted across cells, may break. Only tables are looked at, so a page without one costs a walk over its blocks.
  */
 function keepWhole(trs: readonly Transaction[], state: EditorState): Transaction | null {
   if (!trs.some((t) => t.docChanged)) return null;
   let tr: Transaction | null = null;
   forEachBlock(state.doc, (table, pos) => {
     if (table.type !== tableType) return;
-    let w = 0;
-    table.forEach((r) => (w = Math.max(w, r.childCount)));
+    const w = paddedWidth(Array.from({ length: table.childCount }, (_, i) => ({ length: table.child(i).childCount })));
     let at = pos + 1;
     table.forEach((row) => {
       if (row.childCount < w) {
@@ -1220,7 +1228,7 @@ export function tableView(node: Node, view: EditorView, getPos: () => number | u
   };
 
   addRow.addEventListener("click", () => run((s, at) => ops.insertRow(s, at, (s.doc.nodeAt(at)?.childCount ?? 1))));
-  addCol.addEventListener("click", () => run((s, at) => ops.insertColumn(s, at, s.doc.nodeAt(at)?.child(0).childCount ?? 1)));
+  addCol.addEventListener("click", () => run((s, at) => ops.insertColumn(s, at, columnsOf(s.doc.nodeAt(at)!))));
 
   const openMenu = (axis: "row" | "col", opener: HTMLElement, fromKeyboard: boolean) => {
     const target = shown;

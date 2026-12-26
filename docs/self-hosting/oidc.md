@@ -32,6 +32,11 @@ examples here; Zitadel, Kanidm, Authelia, Okta, Entra ID and Auth0 are set up th
     account there with your email could otherwise take over your Drusite account;
   - otherwise, the sign-in is refused, unless the person has an [invitation](accounts.md#invitations)
     for that verified email.
+- **A provider that doesn't verify emails** (or doesn't send `email_verified`) makes accounts whose
+  address nobody has proven. If [magic links](sign-in.md#magic-links) are on too, the first link
+  opened for that address, in a browser that isn't signed in to the account, takes the account off
+  the provider's login: whoever reads the mail has it from then on. Have the provider send
+  `email_verified`, or leave magic links off, to keep people on single sign-on.
 - **If you set the provider up again**, or move to another, everyone has a new subject, so nobody
   matches their account: they're told an account with their email already exists. Turn on
   `link_by_verified_email` while people sign in again, then turn it off. If the provider can keep its

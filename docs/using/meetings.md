@@ -68,6 +68,9 @@ from the names it heard when the calendar gave none. **Settings → AI → Extra
 summaries** adds your own instructions to every summary in the workspace ("Use British
 spelling").
 
+In an [end-to-end encrypted workspace](encryption.md), a transcript or summary your server makes goes
+into the page on the device that asked for it, so keep the app on that one open, or open it again.
+
 ## The Meetings database
 
 Meetings are rows of a **Meetings** database, made the first time:

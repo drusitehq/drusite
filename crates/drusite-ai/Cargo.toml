@@ -29,7 +29,7 @@ schemars = { workspace = true, optional = true }
 
 [dev-dependencies]
 axum.workspace = true
-tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "test-util"] }
 rustls = { workspace = true, features = ["ring", "std"] }
 
 [lints]

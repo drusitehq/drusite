@@ -1320,6 +1320,7 @@
  "The quick brown fox jumps over the lazy dog.": "দ্রুতগামী বাদামি শিয়াল অলস কুকুরের উপর দিয়ে লাফ দেয়।",
  "The recording couldn't be saved.": "রেকর্ডিং সেভ করা যায়নি।",
  "The server can't read this workspace, but it can see which pages are opened, and when.": "সার্ভার এই ওয়ার্কস্পেস পড়তে পারে না, তবে কোন পেজ কখন খোলা হয় তা দেখতে পারে।",
+ "The server sent something that isn't a plain web address and token, so it isn't shown: pasted in a terminal, it could run commands. Ask whoever runs the server.": "সার্ভার এমন কিছু পাঠিয়েছে যা সাধারণ ওয়েব ঠিকানা ও টোকেন নয়, তাই তা দেখানো হচ্ছে না: টার্মিনালে পেস্ট করলে তা কমান্ড চালাতে পারত। যিনি সার্ভারটি চালান তাঁকে জিজ্ঞাসা করুন।",
  "The server this device syncs your notes with.": "যে সার্ভারের সঙ্গে এই ডিভাইস আপনার নোট সিঙ্ক করে।",
  "The server's list couldn't be read: {problem}": "সার্ভারের তালিকা পড়া যায়নি: {problem}",
  "The server's models": "সার্ভারের মডেল",

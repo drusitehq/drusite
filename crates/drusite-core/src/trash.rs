@@ -55,8 +55,12 @@ impl Core {
         }
         self.save_workspace()?;
         for page in gone {
-            self.open.remove(&page);
             self.search_changed(*page.as_uuid());
+            // Another of the workspace's trees still has it: only this entry of it is gone.
+            if self.workspace.has_page(page) {
+                continue;
+            }
+            self.open.remove(&page);
             self.store.delete_doc(&page.to_string())?;
         }
         Ok(())

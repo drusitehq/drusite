@@ -109,13 +109,25 @@ impl Files {
             if self.moving.contains(&blob) || self.failed.contains(&blob) {
                 continue;
             }
-            // In an encrypted workspace the server knows a file by its sealed ID.
-            let Some(address) = core
-                .lock()
-                .ok()
-                .and_then(|mut c| c.attachment_address(&blob).ok())
-            else {
-                continue;
+            // Its address and its bytes together, and only while its own workspace is open: whether
+            // they're sealed goes by the open one.
+            let (address, bytes) = {
+                let Ok(mut core) = core.lock() else { return };
+                if *core.workspace.id().as_uuid() != ws {
+                    break;
+                }
+                // In an encrypted workspace the server knows a file by its sealed ID.
+                let Ok(address) = core.attachment_address(&blob) else {
+                    continue;
+                };
+                if upload {
+                    match core.attachment_for_upload(&blob) {
+                        Ok(Some(b)) => (address, Some(b)),
+                        _ => continue,
+                    }
+                } else {
+                    (address, None)
+                }
             };
             let Ok(url) = server.join(&format!("api/v1/workspaces/{ws}/attachments/{address}"))
             else {
@@ -124,18 +136,6 @@ impl Files {
             let method = if upload { "PUT" } else { "GET" };
             let Ok(dpop) = proof(key, method, &url, Some(access), now()) else {
                 continue;
-            };
-            let bytes = if upload {
-                match core
-                    .lock()
-                    .ok()
-                    .and_then(|mut c| c.attachment_for_upload(&blob).ok().flatten())
-                {
-                    Some(b) => Some(b),
-                    None => continue,
-                }
-            } else {
-                None
             };
             self.moving.insert(blob.clone());
             let authorization = format!("DPoP {access}");

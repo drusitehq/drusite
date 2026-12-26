@@ -26,7 +26,9 @@ your **recovery key**: 24 words.
   your server's admin and not Drusite.
 - Drusite asks for three of the words to check you saved them. You can skip this, and Settings →
   Security reminds you until you do.
-- You can make a new recovery key any time in Settings → Security. The old words stop working.
+- You can make a new recovery key any time in Settings → Security. The old words stop working. If you
+  later remove a device from another device than the one you did this on, it asks you to make a new
+  recovery key there first: it can't tell your new one from one your server made up.
 
 Signing in is separate from your keys. Changing your password, adding a passkey or moving to a
 company login never touches them.
@@ -90,6 +92,10 @@ your server included, is listening in, compare codes with the person in person o
 then mark them as verified. If someone's code changes, Drusite tells you before sharing anything
 with their new key.
 
+Codes changed in Drusite 0.14: they now cover all of a person's keys. Both of you need 0.14 or later
+for your codes to match, and people you had verified show as not verified until you compare the new
+ones. Nothing stops being shared meanwhile.
+
 Removing someone replaces the workspace's keys, so they can't read anything written after. They
 keep what their devices already had.
 
@@ -104,7 +110,14 @@ In Workspace settings → General, an owner can turn end-to-end encryption on or
   workspace. Search and Ask move to your devices. An owner can let the server's AI read pages
   when asked (Workspace settings → AI). Agents that connected through the server need a new
   [token made in the app](agents.md#a-token-for-an-encrypted-workspace), which carries the key.
-- **Turning it off**: the server can read the workspace again.
+- **Turning it off**: the server can read the workspace again. It takes the newest app and server
+  (0.14 or later). Your devices check that someone in the workspace turned it off, and don't take the
+  server's word for it: if it says the workspace isn't encrypted any more and can't show that, they
+  stop syncing it and say so. Your notes stay on them. Members' apps older than 0.14 don't check.
+  If it was turned off before 0.14, a device that missed it may say this too: remove the workspace
+  from that device and open it again.
+- A device that never had the workspace opens it once turning encryption on has got as far as the
+  workspace itself, usually within a minute.
 
 ## Leaving Drusite
 

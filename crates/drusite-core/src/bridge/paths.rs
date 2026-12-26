@@ -8,6 +8,8 @@ use std::collections::{HashMap, HashSet};
 use drusite_crdt::PageNode;
 use drusite_model::PageId;
 
+use crate::folder::is_name;
+
 /// The folder attachments are written to, at the top of the bridge folder.
 pub const ATTACHMENTS: &str = "_attachments";
 
@@ -112,7 +114,12 @@ pub fn relative(from: &str, to: &str) -> String {
 }
 
 /// A link target in the file at `from`, as a path relative to the folder, if it stays inside it.
+/// Not one with what Windows would take for more than a name: a `\`, a drive, a network share.
 pub fn resolve(from: &str, target: &str) -> Option<String> {
+    resolve_on(from, target, cfg!(windows))
+}
+
+fn resolve_on(from: &str, target: &str, windows: bool) -> Option<String> {
     let mut parts: Vec<&str> = from.split('/').collect();
     parts.pop();
     for part in target.split('/') {
@@ -121,7 +128,8 @@ pub fn resolve(from: &str, target: &str) -> Option<String> {
             ".." => {
                 parts.pop()?;
             }
-            p => parts.push(p),
+            p if is_name(p, windows) => parts.push(p),
+            _ => return None,
         }
     }
     Some(parts.join("/"))
@@ -185,5 +193,19 @@ mod tests {
         assert_eq!(relative("A/p.md", "A/q.md"), "q.md");
         assert_eq!(resolve("A/B/p.md", "../q.md").as_deref(), Some("A/q.md"));
         assert_eq!(resolve("p.md", "../outside.md"), None);
+        for out in [
+            "..\\outside.png",
+            "C:\\Users\\me\\key",
+            "C:/Users/me/key",
+            "\\\\host\\share\\x.png",
+            "A/pic.png:hidden",
+        ] {
+            assert_eq!(resolve_on("p.md", out, true), None, "{out}");
+        }
+        // Two slashes are one here: a folder's own path, never a share.
+        assert_eq!(
+            resolve_on("p.md", "//host/x.png", true).as_deref(),
+            Some("host/x.png")
+        );
     }
 }

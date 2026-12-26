@@ -443,6 +443,15 @@ pub async fn open_with(
             (_, false) => return Err(DocError::Encrypted),
             (_, true) => {}
         }
+    } else if ws_encrypted == Some(false)
+        && sealing.encrypted
+        && !crate::conversion::proofs_of(&mut tx, workspace)
+            .await?
+            .is_empty()
+    {
+        // Turned off while this device was away (or in a browser, which only hears of it here): it's
+        // shown the proof, and subscribes again.
+        return Err(DocError::Standard);
     } else if sealing.encrypted && !(ws_encrypted.is_none() && kind == DocKind::Workspace) {
         return Err(DocError::Invalid(
             "this workspace isn't end-to-end encrypted".to_owned(),
@@ -514,6 +523,19 @@ pub async fn open_with(
             None => {
                 if !writable {
                     return Err(DocError::Forbidden);
+                }
+                // A page is listed in a tree of its own workspace.
+                let here: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT 1 FROM documents WHERE id = $1 AND workspace_id = $2)",
+                )
+                .bind(t)
+                .bind(workspace)
+                .fetch_one(&mut *tx)
+                .await?;
+                if !here {
+                    return Err(DocError::Invalid(
+                        "the document belongs elsewhere".to_owned(),
+                    ));
                 }
                 if !sealing.encrypted {
                     check_first_snapshot(doc, kind, create)?;
@@ -704,13 +726,7 @@ async fn open_taken(
     tree: Option<Uuid>,
     sealing: &Sealing,
 ) -> Result<Opened, DocError> {
-    let mut tx = state.db().as_user(user).await?;
-    let seen: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM documents WHERE id = $1)")
-        .bind(doc)
-        .fetch_one(&mut *tx)
-        .await?;
-    tx.commit().await?;
-    if !seen {
+    if !visible(state, user, doc).await? {
         return Err(DocError::Forbidden);
     }
     // It's there now, so this doesn't come back here.
@@ -855,6 +871,43 @@ pub(crate) async fn append_as(
     update: &[u8],
     origin: Option<Uuid>,
 ) -> Result<(i64, bool), DocError> {
+    append_from(
+        state, tx, user, writer, doc, workspace, update, origin, false,
+    )
+    .await
+}
+
+/// A whole document, readable again: `snapshot` is all of it, everyone's changes together, from the
+/// device of whoever converted it (`user`). A change is still its writer's: whose each peer is was
+/// recorded as they pushed it, sealed, and that stays. The rest is `user`'s.
+pub(crate) async fn append_converted(
+    state: &AppState,
+    tx: &mut PgConnection,
+    user: UserId,
+    writer: Writer,
+    doc: Uuid,
+    workspace: Uuid,
+    snapshot: &[u8],
+) -> Result<(i64, bool), DocError> {
+    append_from(
+        state, tx, user, writer, doc, workspace, snapshot, None, true,
+    )
+    .await
+}
+
+/// `everyones`: the update may bring changes others are recorded as the writers of.
+#[allow(clippy::too_many_arguments)]
+async fn append_from(
+    state: &AppState,
+    tx: &mut PgConnection,
+    user: UserId,
+    writer: Writer,
+    doc: Uuid,
+    workspace: Uuid,
+    update: &[u8],
+    origin: Option<Uuid>,
+    everyones: bool,
+) -> Result<(i64, bool), DocError> {
     let meta = check_blob(update)?;
     let row: Option<(i64, i64, Vec<u8>, bool)> = sqlx::query_as(
         "SELECT head_seq, snapshot_seq, known_version, encrypted FROM documents
@@ -875,6 +928,9 @@ pub(crate) async fn append_as(
     if !known.includes_vv(&meta.partial_start_vv) {
         return Err(DocError::Gap(known.encode()));
     }
+    if !known.is_empty() && may_touch_creation(update, &meta) {
+        check_creation(state, tx, doc, update).await?;
+    }
     record_peers(
         tx,
         user,
@@ -883,6 +939,7 @@ pub(crate) async fn append_as(
         workspace,
         &known,
         &meta.partial_end_vv,
+        everyones,
     )
     .await?;
     known.merge(&meta.partial_end_vv);
@@ -921,10 +978,50 @@ pub(crate) async fn append_as(
     Ok((seq, seq - snapshot >= COMPACT_AFTER))
 }
 
+/// Whether an update may touch what's written once, when a document is made (its `meta` map). An
+/// update names the maps it writes to, as they are; anything else (a snapshot is compressed) may.
+fn may_touch_creation(update: &[u8], meta: &loro::ImportBlobMetadata) -> bool {
+    !matches!(meta.mode, loro::EncodedBlobMode::Updates) || update.windows(4).any(|w| w == b"meta")
+}
+
+/// Refuses an update that writes to what's written once, when a document is made: every device would
+/// refuse it, and all that builds on it. Only for the few that [`may_touch_creation`], since it takes
+/// the whole document.
+async fn check_creation(
+    state: &AppState,
+    tx: &mut PgConnection,
+    doc: Uuid,
+    update: &[u8],
+) -> Result<(), DocError> {
+    let Some(opened) = load(state, tx, doc).await? else {
+        return Ok(());
+    };
+    let update = update.to_vec();
+    let foreign = tokio::task::spawn_blocking(move || {
+        let imported = if opened.kind == "page" {
+            drusite_crdt::Page::load_all(&opened.parts()).map(|mut p| p.import(&update).map(|_| ()))
+        } else {
+            drusite_crdt::Workspace::load_all(&opened.parts()).map(|mut w| w.import(&update))
+        };
+        // One that can't be read as it is says nothing about the update.
+        matches!(imported, Ok(Err(drusite_crdt::Error::WrongDocument)))
+    })
+    .await
+    .map_err(|e| DocError::Server(e.into()))?;
+    if foreign {
+        return Err(DocError::Invalid(
+            "the update belongs to another document".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
 /// Records who wrote the changes an update brings that the log doesn't have yet: each Loro
 /// peer with new changes, the first time it's seen, belongs to `user` through `writer`. New
 /// changes from a peer someone else already wrote as are refused: nobody can make their edits
-/// look like someone else's. (Changes the log already has, sent again, are fine.)
+/// look like someone else's. (Changes the log already has, sent again, are fine.) With `everyones`
+/// they're taken, and stay that other person's ([`append_converted`]).
+#[allow(clippy::too_many_arguments)]
 async fn record_peers(
     tx: &mut PgConnection,
     user: UserId,
@@ -933,6 +1030,7 @@ async fn record_peers(
     workspace: Uuid,
     known: &loro::VersionVector,
     end: &loro::VersionVector,
+    everyones: bool,
 ) -> Result<(), DocError> {
     for (peer, counter) in end.iter() {
         if *counter <= known.get(peer).copied().unwrap_or(0) {
@@ -961,6 +1059,7 @@ async fn record_peers(
         .await?;
         if let Some(Some(owner)) = owner
             && owner != *user.as_uuid()
+            && !everyones
         {
             return Err(DocError::Invalid(
                 "changes from this device couldn't be checked; restart Drusite".to_owned(),
@@ -1030,6 +1129,17 @@ pub async fn peers_after(
             )
         })
         .collect())
+}
+
+/// Whether `user` can see `doc`: row-level security decides.
+pub async fn visible(state: &AppState, user: UserId, doc: Uuid) -> Result<bool, DocError> {
+    let mut tx = state.db().as_user(user).await?;
+    let visible = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM documents WHERE id = $1)")
+        .bind(doc)
+        .fetch_one(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(visible)
 }
 
 /// Appends a pushed update. The caller has checked the subscription may write.

@@ -32,9 +32,10 @@ use drusite_model::tag::tag_key;
 use drusite_model::{Block, BlockKind, PageId, PageKind, Property, WorkspaceId};
 
 use crate::api::{ApiError, ErrorCode, Event};
-use crate::attachments::{blob_id, guess_mime};
+use crate::attachments::{blob_id, guess_mime, is_blob_id};
 use crate::engine::{Core, patch_for};
-use crate::store::BridgeFile;
+use crate::folder::{Folder, stamp};
+use crate::store::{BLOB_PREFIX, BridgeFile};
 use drusite_crdt::merge::{self, Wanted};
 use paths::{ATTACHMENTS, children_dir, file_name, layout, relative, resolve};
 
@@ -78,26 +79,35 @@ fn err(e: impl std::fmt::Display) -> ApiError {
     ApiError::new(ErrorCode::Storage, e.to_string())
 }
 
+/// What to say when a page's file isn't written because it would go through a link; anything else
+/// that kept it from being written ends the round.
+fn outside(path: &str, e: std::io::Error) -> Result<String, ApiError> {
+    if e.kind() == std::io::ErrorKind::InvalidInput {
+        Ok(format!("{path}: {e}"))
+    } else {
+        Err(err(e))
+    }
+}
+
 fn hash(bytes: &[u8]) -> String {
     blake3::hash(bytes).to_hex().to_string()
 }
 
-/// A file's modification time (Unix nanoseconds) and size.
-///
-/// Every stamp the bridge compares comes from [`std::fs::symlink_metadata`] (or, for a file it
-/// wrote, its temporary file's metadata), never a directory listing's: on Windows those are
-/// copies that can lag behind the file.
-fn stamp(meta: &std::fs::Metadata) -> (i64, i64) {
-    let mtime = meta
-        .modified()
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map_or(0, |d| i64::try_from(d.as_nanos()).unwrap_or(i64::MAX));
-    (mtime, i64::try_from(meta.len()).unwrap_or(i64::MAX))
+/// Where an attachment is written, relative to the root; `None` for an ID that isn't one (a page's
+/// blocks come from anyone who can edit it).
+fn attachment_path(blob: &str, name: &str) -> Option<String> {
+    if !is_blob_id(blob) {
+        return None;
+    }
+    let prefix = blob.get(..BLOB_PREFIX)?;
+    Some(format!("{ATTACHMENTS}/{prefix}/{}", file_name(name)))
 }
 
-/// The `.md` files under `root`, relative, with `/` between parts. Hidden entries and the
+/// The `.md` files under `root`, relative, with `/` between parts. Hidden entries, links and the
 /// attachments folder are skipped.
+///
+/// Every stamp the bridge compares comes from [`std::fs::symlink_metadata`] or the open file, never
+/// a directory listing's: on Windows those are copies that can lag behind the file.
 fn scan(root: &Path) -> std::io::Result<Vec<(String, std::fs::Metadata)>> {
     let mut out = Vec::new();
     let mut dirs = vec![(root.to_path_buf(), String::new())];
@@ -125,28 +135,6 @@ fn scan(root: &Path) -> std::io::Result<Vec<(String, std::fs::Metadata)>> {
     Ok(out)
 }
 
-/// The stamp of the file at `path` now, or `None` if there's none.
-fn stamp_now(path: &Path) -> Option<(i64, i64)> {
-    std::fs::symlink_metadata(path).ok().map(|m| stamp(&m))
-}
-
-/// Writes a file by renaming a finished temporary one over it, so nobody reads half a file.
-/// Returns the stamp of what it wrote, taken before the rename (which keeps it): a stamp taken
-/// after could be of someone else's write in between, and that write would never be read.
-fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<(i64, i64)> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let name = path
-        .file_name()
-        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-    let tmp = path.with_file_name(format!(".{name}.drusite-tmp"));
-    std::fs::write(&tmp, bytes)?;
-    let written = stamp(&std::fs::symlink_metadata(&tmp)?);
-    std::fs::rename(&tmp, path)?;
-    Ok(written)
-}
-
 fn percent_decode(s: &str) -> String {
     let bytes = s.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -170,7 +158,7 @@ fn percent_decode(s: &str) -> String {
 
 /// Links and attachments for one page's file.
 struct Links<'a> {
-    root: &'a Path,
+    root: &'a Folder,
     /// The file, relative to the root.
     from: &'a str,
     paths: &'a HashMap<PageId, String>,
@@ -187,7 +175,7 @@ struct Links<'a> {
 
 impl<'a> Links<'a> {
     fn new(
-        root: &'a Path,
+        root: &'a Folder,
         from: &'a str,
         paths: &'a HashMap<PageId, String>,
         titles: &'a HashMap<PageId, String>,
@@ -225,10 +213,7 @@ impl<'a> Links<'a> {
         if wiki {
             tries.push(resolve("x", &dest));
         }
-        tries
-            .into_iter()
-            .flatten()
-            .find(|p| self.root.join(p).is_file())
+        tries.into_iter().flatten().find(|p| self.root.is_file(p))
     }
 }
 
@@ -275,12 +260,8 @@ impl Resolver for Links<'_> {
         self.out
             .borrow_mut()
             .push((blob.to_owned(), name.to_owned()));
-        let path = format!(
-            "{ATTACHMENTS}/{}/{}",
-            &blob[..16.min(blob.len())],
-            file_name(name)
-        );
-        relative(self.from, &path)
+        attachment_path(blob, name)
+            .map_or_else(|| file_name(name), |path| relative(self.from, &path))
     }
 
     fn attachment_in(&self, dest: &str, wiki: bool) -> Option<BlockKind> {
@@ -302,11 +283,7 @@ impl Resolver for Links<'_> {
             });
         }
         // Any other file beside the notes becomes an attachment.
-        let full = self.root.join(&path);
-        if std::fs::metadata(&full).ok()?.len() > MAX_EMBED {
-            return None;
-        }
-        let bytes = std::fs::read(&full).ok()?;
+        let bytes = self.root.read_up_to(&path, MAX_EMBED).ok()??;
         let blob = blob_id(&bytes);
         let kind = BlockKind::Attachment {
             blob: blob.clone(),
@@ -321,8 +298,8 @@ impl Resolver for Links<'_> {
 }
 
 /// Whose pages a folder holds, by its marker.
-fn owner_of(root: &Path) -> Option<WorkspaceId> {
-    std::fs::read_to_string(root.join(MARKER))
+fn owner_of(root: &Folder) -> Option<WorkspaceId> {
+    root.read_to_string(MARKER)
         .ok()?
         .lines()
         .find_map(|l| l.strip_prefix("workspace:")?.trim().parse().ok())
@@ -442,7 +419,8 @@ impl Core {
                     ));
                 }
                 std::fs::create_dir_all(f).map_err(err)?;
-                let another = owner_of(f).is_some_and(|w| w != self.workspace.id());
+                let inside = Folder::new(f);
+                let another = owner_of(&inside).is_some_and(|w| w != self.workspace.id());
                 if another && !force && !self.is_untouched()? {
                     return Err(ApiError::new(
                         ErrorCode::OtherWorkspace,
@@ -452,24 +430,26 @@ impl Core {
                     ));
                 }
                 if !another {
-                    before = record::read(f);
+                    before = record::read(&inside);
                 }
                 self.store.set_bridge_folder(Some(&f.to_string_lossy()))?;
-                std::fs::write(
-                    f.join(MARKER),
-                    format!(
-                        "This folder holds a Drusite workspace's pages as Markdown.\nworkspace: {}\n",
-                        self.workspace.id()
-                    ),
-                )
-                .map_err(err)?;
+                inside
+                    .write(
+                        MARKER,
+                        format!(
+                            "This folder holds a Drusite workspace's pages as Markdown.\nworkspace: {}\n",
+                            self.workspace.id()
+                        )
+                        .as_bytes(),
+                    )
+                    .map_err(err)?;
                 Some(f.to_string_lossy().into_owned())
             }
             None => None,
         };
         match folder {
             Some(f) => {
-                self.bridge_remember(Path::new(&f), before)?;
+                self.bridge_remember(&Folder::new(Path::new(&f)), before)?;
                 self.bridge_sync()
             }
             None => {
@@ -485,19 +465,19 @@ impl Core {
     /// Only for files that are there: one gone while the bridge was off isn't a page deleted.
     /// And not where the record is of a later version than this device has (a server restored
     /// from a backup): the file is the newer one, and comes in.
-    fn bridge_remember(&mut self, root: &Path, before: Vec<BridgeFile>) -> Result<(), ApiError> {
+    fn bridge_remember(&mut self, root: &Folder, before: Vec<BridgeFile>) -> Result<(), ApiError> {
         if before.is_empty() {
             return Ok(());
         }
         let known: HashSet<&str> = before.iter().map(|r| r.path.as_str()).collect();
-        let files = scan(root).map_err(err)?;
+        let files = scan(root.root()).map_err(err)?;
         let there: HashSet<&str> = files.iter().map(|(p, _)| p.as_str()).collect();
         // Files moved since, by the page each says it is.
         let moved: HashSet<PageId> = files
             .iter()
             .filter(|(p, _)| !known.contains(p.as_str()))
             .filter_map(|(p, _)| {
-                let text = std::fs::read(root.join(p)).ok()?;
+                let text = root.read(p).ok()?;
                 let text = String::from_utf8_lossy(&text);
                 Frontmatter::parse(drusite_markdown::split_frontmatter(&text).0?).id
             })
@@ -548,9 +528,10 @@ impl Core {
                 format!("the Markdown folder {} isn't there", root.display()),
             ));
         }
+        let folder = Folder::new(&root);
         // Without its marker the folder isn't the one the bridge wrote (a drive not mounted
         // over an empty mount point, a folder replaced): its missing files are not deletions.
-        if !root.join(MARKER).is_file() {
+        if !folder.is_file(MARKER) {
             return Err(ApiError::new(
                 ErrorCode::Storage,
                 format!(
@@ -560,7 +541,7 @@ impl Core {
                 ),
             ));
         }
-        if owner_of(&root).is_some_and(|w| w != self.workspace.id()) {
+        if owner_of(&folder).is_some_and(|w| w != self.workspace.id()) {
             return Err(ApiError::new(
                 ErrorCode::OtherWorkspace,
                 format!(
@@ -611,7 +592,7 @@ impl Core {
                 }
                 continue;
             }
-            let bytes = match std::fs::read(root.join(path)) {
+            let bytes = match folder.read(path) {
                 Ok(b) => b,
                 Err(e) => {
                     report.problems.push(format!("{path}: {e}"));
@@ -644,7 +625,7 @@ impl Core {
                 ));
                 continue;
             }
-            match self.bridge_read(&root, path, &text, record, &records, &seen, &on_disk) {
+            match self.bridge_read(&folder, path, &text, record, &records, &seen, &on_disk) {
                 // Not remembered as read, so the file isn't written over, and it comes in on
                 // the first round after the page is unlocked.
                 Ok(Read::Locked { page, why }) => {
@@ -713,17 +694,17 @@ impl Core {
             }
         }
         if !made.is_empty() {
-            self.bridge_link_up(&root, &made)?;
+            self.bridge_link_up(&folder, &made)?;
         }
         if workspace_changed {
             self.save_workspace()?;
         }
 
         // Pages: what changed goes out.
-        self.bridge_write_all(&root, &mut report)?;
+        self.bridge_write_all(&folder, &mut report)?;
         let record = record::text(&self.store.bridge_files()?);
-        if record != self.bridge_recorded || !record::is_there(&root) {
-            record::write(&root, &record).map_err(err)?;
+        if record != self.bridge_recorded || !record::is_there(&folder) {
+            record::write(&folder, &record).map_err(err)?;
             self.bridge_recorded = record;
         }
         Ok(report)
@@ -733,7 +714,7 @@ impl Core {
     #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
     fn bridge_read(
         &mut self,
-        root: &Path,
+        root: &Folder,
         path: &str,
         text: &str,
         record: Option<&BridgeFile>,
@@ -1089,7 +1070,8 @@ impl Core {
     }
 
     /// Writes every page whose file is out of date, and removes the files of pages that went.
-    fn bridge_write_all(&mut self, root: &Path, report: &mut Report) -> Result<(), ApiError> {
+    #[allow(clippy::too_many_lines)]
+    fn bridge_write_all(&mut self, root: &Folder, report: &mut Report) -> Result<(), ApiError> {
         let nodes = self.workspace.pages()?;
         let paths = layout(&nodes);
         let titles: HashMap<PageId, String> =
@@ -1111,9 +1093,7 @@ impl Core {
         for r in records.values() {
             if !live.contains(&r.page) {
                 // Unless it changed since: then it stays, to bring its page back.
-                if stamp_now(&root.join(&r.path)) == Some((r.mtime, r.size)) {
-                    let _ = std::fs::remove_file(root.join(&r.path));
-                }
+                let _ = root.remove_unchanged(&r.path, (r.mtime, r.size));
                 self.store.delete_bridge_file(&r.page)?;
             }
         }
@@ -1154,8 +1134,13 @@ impl Core {
             // because it's still being written) isn't written over: it comes in first, on the
             // next round.
             if let Some(r) = record
-                && stamp_now(&root.join(&r.path)) != Some((r.mtime, r.size))
+                && root.stamp(&r.path) != Some((r.mtime, r.size))
             {
+                self.bridge_dirty.insert(node.id);
+                continue;
+            }
+            // On its way from the server, or listed here and another workspace's.
+            if !self.open.contains_key(&node.id) && !self.store.is_here(&node.id.to_string())? {
                 self.bridge_dirty.insert(node.id);
                 continue;
             }
@@ -1174,29 +1159,38 @@ impl Core {
             let attachments = links.out.take();
             drop(links);
             for (blob, name) in attachments {
-                let file = root.join(format!(
-                    "{ATTACHMENTS}/{}/{}",
-                    &blob[..16.min(blob.len())],
-                    file_name(&name)
-                ));
-                if !file.exists() {
-                    match self.store.blob(&blob)? {
-                        Some(bytes) => {
-                            write_atomic(&file, &bytes).map_err(err)?;
+                let Some(file) = attachment_path(&blob, &name) else {
+                    report
+                        .problems
+                        .push(format!("{path}: \"{name}\" isn't a file Drusite can write"));
+                    continue;
+                };
+                if root.is_file(&file) {
+                    continue;
+                }
+                // Only a file of this workspace: a block can name one of another's.
+                let bytes = if self.store.blob_here(&blob)? {
+                    self.store.blob(&blob)?
+                } else {
+                    None
+                };
+                match bytes {
+                    Some(bytes) => {
+                        if let Err(e) = root.write(&file, &bytes) {
+                            report.problems.push(outside(&file, e)?);
                         }
-                        // Not here yet: fetched, and written on a later round.
-                        None => {
-                            self.wanted_blobs.insert(blob);
-                            again = true;
-                        }
+                    }
+                    // Not here yet: fetched, and written on a later round.
+                    None => {
+                        self.wanted_blobs.insert(blob);
+                        again = true;
                     }
                 }
             }
-            let full = root.join(path);
             // A different file where this one goes, written by someone else, isn't overwritten
             // unread: it comes in first, on the next round.
             if record.is_none_or(|r| r.path != *path)
-                && full.exists()
+                && std::fs::symlink_metadata(root.root().join(path)).is_ok()
                 && !records.values().any(|r| r.path == *path)
             {
                 self.bridge_dirty.insert(node.id);
@@ -1205,11 +1199,18 @@ impl Core {
                     .push(format!("{path}: already there; reading it before writing"));
                 continue;
             }
-            let (mtime, size) = write_atomic(&full, text.as_bytes()).map_err(err)?;
+            let (mtime, size) = match root.write(path, text.as_bytes()) {
+                Ok(written) => written,
+                Err(e) => {
+                    report.problems.push(outside(path, e)?);
+                    self.bridge_dirty.insert(node.id);
+                    continue;
+                }
+            };
             if let Some(r) = record
                 && r.path != *path
             {
-                let _ = std::fs::remove_file(root.join(&r.path));
+                let _ = root.remove_unchanged(&r.path, (r.mtime, r.size));
             }
             self.store.put_bridge_file(&BridgeFile {
                 page: node.id.to_string(),

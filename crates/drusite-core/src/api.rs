@@ -203,11 +203,13 @@ pub enum Command {
         items: String,
     },
     /// Undoes an agent's call through the server in an end-to-end encrypted workspace, here
-    /// (the server can't): `effects` is the call's, as the server lists it. The undo syncs like
-    /// any edit. Answered with [`Response::Done`]; then the UI tells the server
-    /// (`POST ws/agent-activity/<id>/undone`).
+    /// (the server can't): `id`, `sealed_summary` and `effects` are the call's, as the server
+    /// lists it. Refused unless what it says was changed was changed when that call was made.
+    /// The undo syncs like any edit. Answered with [`Response::Done`]; then the UI tells the
+    /// server (`POST ws/agent-activity/<id>/undone`).
     UndoSealedAgentCall {
-        tool: String,
+        id: String,
+        sealed_summary: Option<String>,
         effects: String,
     },
     /// Moves a page in an end-to-end encrypted workspace (Private, Shared, or back to the
@@ -228,6 +230,9 @@ pub enum Command {
     E2eeTrust {
         user: String,
         verified: bool,
+        /// The code the person was shown. Refused if it isn't theirs any more: their keys changed
+        /// since.
+        code: String,
     },
     /// Whether a word is on the recovery key's list. Answered with [`Response::E2eeWord`].
     E2eeCheckWord {

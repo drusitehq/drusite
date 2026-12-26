@@ -89,7 +89,7 @@ test("a token is created and shown once, each part with its own Copy", async ({ 
   });
   await reveal.getByRole("tab", { name: "Claude Code" }).click();
   await reveal.getByRole("button", { name: "Copy command" }).click();
-  expect(await lastCopy(page)).toBe(`claude mcp add --transport http drusite ${URL} --header "Authorization: Bearer ${token}"`);
+  expect(await lastCopy(page)).toBe(`claude mcp add --transport http drusite "${URL}" --header "Authorization: Bearer ${token}"`);
   // Arrow keys move between the formats.
   await reveal.getByRole("tab", { name: "Claude Code" }).press("ArrowRight");
   await expect(reveal.getByRole("tab", { name: "YAML" })).toBeFocused();

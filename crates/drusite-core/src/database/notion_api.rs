@@ -1302,6 +1302,20 @@ pub mod token {
     }
 }
 
+impl Core {
+    /// Reading everything from Notion takes a while: what was read goes only into workspace `ws`,
+    /// the one it was asked for in.
+    fn import_goes_to(&self, ws: drusite_model::WorkspaceId) -> Result<(), ApiError> {
+        self.still_open(ws).map_err(|e| {
+            ApiError::new(
+                e.code,
+                "Another workspace was opened while Notion was being read, so nothing was \
+                 imported. Open the workspace the pages should go to, and import again.",
+            )
+        })
+    }
+}
+
 /// Whether `command` is one of the Notion API commands, which [`run`] carries out.
 pub fn is_notion_api(command: &crate::api::Command) -> bool {
     use crate::api::Command as C;
@@ -1353,6 +1367,7 @@ pub async fn run(
                         )
                     })?,
             };
+            let ws = core.lock().map_err(|_| crashed())?.workspace_id();
             let for_fetch = std::sync::Arc::clone(core);
             let fetched = tokio::task::spawn_blocking(move || {
                 let client = Client::new(API, &token);
@@ -1375,6 +1390,7 @@ pub async fn run(
                 if let Some(t) = &given {
                     core.save_notion_token(t)?;
                 }
+                core.import_goes_to(ws)?;
                 Ok(Response::NotionImported {
                     report: core.import_notion_fetched(&fetched)?,
                 })
@@ -1389,6 +1405,22 @@ pub async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_import_does_not_land_in_a_workspace_opened_meanwhile() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = crate::StoreKey::generate().unwrap();
+        let mut core = Core::open(dir.path(), &key, Box::new(|_| {})).unwrap();
+        let asked_in = core.workspace_id();
+        core.import_goes_to(asked_in).unwrap();
+        core.handle(crate::api::Command::CreateWorkspace {
+            name: "Team".into(),
+            icon: String::new(),
+            encrypted: false,
+        })
+        .unwrap();
+        assert!(core.import_goes_to(asked_in).is_err());
+    }
 
     #[test]
     fn formula_references_become_prop_calls() {

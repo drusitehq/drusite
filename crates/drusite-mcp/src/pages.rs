@@ -3,6 +3,8 @@
 //! Pages as a person handles them in the sidebar and above a title: renaming, moving, duplicating,
 //! the trash, a page's own properties, and its icon, cover and description.
 
+use std::collections::HashSet;
+
 use drusite_crdt::{Page, Workspace};
 use drusite_model::{
     BlockKind, CoverImage, PageCover, PageFile, PageIcon, PageId, PageKind, Property, PropertyValue,
@@ -10,7 +12,7 @@ use drusite_model::{
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use crate::tools::{Tools, page_id, quote};
+use crate::tools::{Tools, journal_closed, page_id, quote};
 use crate::{Activity, Change, Effect, Notes, ToolError, ToolResult};
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -339,6 +341,14 @@ impl<N: Notes> Tools<'_, N> {
         let index = a.index.map_or(siblings, |i| i as usize);
         let before = at.ws.version();
         let old = at.ws.parent(at.node.id)?;
+        // An inline database's block goes from the text of the page it was under.
+        if let Some(from) = old.filter(|_| old != parent)
+            && at.ws.shows_subpages(from)?
+            && at.ws.subpage_block(at.node.id)?.is_some()
+        {
+            let from = at.ws.pages()?.into_iter().find(|n| n.id == from);
+            self.may_write(&at.info, from.as_ref())?;
+        }
         at.ws
             .move_page(at.node.id, parent, index)
             .map_err(|e| match e {
@@ -409,6 +419,19 @@ impl<N: Notes> Tools<'_, N> {
                 "a journal entry is one per day; write to another day with write_journal"
                     .to_owned(),
             ));
+        }
+        if a.include_subpages && !self.agent.access.journal {
+            let nodes = at.ws.pages()?;
+            // A page comes before those under it.
+            let mut inside = HashSet::from([at.node.id]);
+            for n in &nodes {
+                if n.parent.is_some_and(|p| inside.contains(&p)) {
+                    inside.insert(n.id);
+                    if n.kind == PageKind::Journal {
+                        return Err(journal_closed());
+                    }
+                }
+            }
         }
         let title = a
             .title
@@ -573,15 +596,9 @@ impl<N: Notes> Tools<'_, N> {
                     .to_owned(),
             ));
         }
-        if ws.kind(id)? == PageKind::Journal && !self.agent.access.journal {
-            return Err(ToolError::Forbidden(
-                "journal entries are read-only to you unless the person allows it in Drusite \
-                 (Settings → Agents → Edit permissions)"
-                    .to_owned(),
-            ));
-        }
-        let before = ws.version();
+        let (before, shown) = (ws.version(), ws.pages()?);
         ws.restore_page(id)?;
+        self.may_change_shown(&shown, &ws)?;
         let title = ws.title(id)?;
         self.commit_workspace(
             info.id,

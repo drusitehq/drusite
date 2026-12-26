@@ -846,6 +846,30 @@ fn subpages_and_mentions_show_only_what_is_shared() {
 }
 
 #[test]
+fn a_table_of_many_short_rows_and_a_long_one_stays_small() {
+    let text = format!(
+        "{}end{}",
+        drusite_model::table::CELL.to_string().repeat(50_000),
+        format!("{}row", drusite_model::table::ROW).repeat(50_000)
+    );
+    let table = block(
+        BlockKind::Table {
+            caption: String::new(),
+            header_row: false,
+            header_column: false,
+            fit_width: false,
+            widths: Vec::new(),
+        },
+        0,
+        &text,
+    );
+    let html = page(&doc("Wide", &[table], &[]), &none());
+    assert!(html.len() < 4_000_000, "{}", html.len());
+    assert_eq!(html.matches("<td>row</td>").count(), 50_000);
+    assert!(html.contains("<td>end</td>"));
+}
+
+#[test]
 fn a_table_is_a_table_that_scrolls_with_its_headers() {
     let text = format!(
         "Key{c}For{r}ALPHA{c}<db>{r}BETA",

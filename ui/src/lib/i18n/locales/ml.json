@@ -1320,6 +1320,7 @@
  "The quick brown fox jumps over the lazy dog.": "മലയാളം മനോഹരമായ ഒരു ഭാഷയാണ്; അക്ഷരങ്ങൾ ചേർന്ന് ഭംഗിയുള്ള വാക്കുകളാകുന്നു.",
  "The recording couldn't be saved.": "റെക്കോർഡിംഗ് സേവ് ചെയ്യാനായില്ല.",
  "The server can't read this workspace, but it can see which pages are opened, and when.": "സെർവറിന് ഈ വർക്ക്‌സ്‌പെയ്‌സ് വായിക്കാനാവില്ല, പക്ഷേ ഏതൊക്കെ പേജുകൾ എപ്പോൾ തുറക്കുന്നുവെന്ന് കാണാനാകും.",
+ "The server sent something that isn't a plain web address and token, so it isn't shown: pasted in a terminal, it could run commands. Ask whoever runs the server.": "സെർവർ അയച്ചത് സാധാരണ വെബ് വിലാസവും ടോക്കണും അല്ല, അതിനാൽ അത് കാണിക്കുന്നില്ല: ടെർമിനലിൽ ഒട്ടിച്ചാൽ അതിന് കമാൻഡുകൾ റൺ ചെയ്യാനാകും. സെർവർ നടത്തുന്നയാളോട് ചോദിക്കുക.",
  "The server this device syncs your notes with.": "ഈ ഉപകരണം നിങ്ങളുടെ കുറിപ്പുകൾ സിങ്ക് ചെയ്യുന്ന സെർവർ.",
  "The server's list couldn't be read: {problem}": "സെർവറിന്റെ ലിസ്റ്റ് വായിക്കാനായില്ല: {problem}",
  "The server's models": "സെർവറിന്റെ മോഡലുകൾ",

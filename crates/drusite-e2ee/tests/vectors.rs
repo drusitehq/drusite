@@ -15,9 +15,11 @@ use std::collections::BTreeMap;
 use drusite_e2ee::entry::{EntryHeader, EntryKind, ParsedEntry, open_detached_version, seal_entry};
 use drusite_e2ee::file::{file_id, open_file, seal_file};
 use drusite_e2ee::identity::{
-    AccountKeys, DeviceCertificate, KeyChange, SigningKeyPair, open_earlier, seal_earlier,
+    AccountKeys, DeviceCertificate, KeyChange, SigningKeyPair, open_earlier, safety_code_v2,
+    seal_earlier,
 };
 use drusite_e2ee::key::document_key;
+use drusite_e2ee::proof::{check, proof_key, prove};
 use drusite_e2ee::recovery::RecoveryKey;
 use drusite_e2ee::rng::Deterministic;
 use drusite_e2ee::sas::{self, Side};
@@ -294,6 +296,22 @@ fn generate(w: &World) -> BTreeMap<String, String> {
         "account.earlier",
         &seal_earlier(&w.root, &USER, 3, &[(2, &next), (1, &w.account)], r).unwrap(),
     );
+
+    // The safety code over all of someone's keys, and the proof that encryption was turned off.
+    // Neither draws anything.
+    out.insert(
+        "account.safety_code_v2".into(),
+        safety_code_v2(&next.public(USER, 2), &[(1, w.account.signing.public())]),
+    );
+    put(
+        &mut out,
+        "container.decryption_proof",
+        &prove(
+            &WORKSPACE,
+            &TOKEN,
+            &[(1, w.container.clone()), (2, w.container2.clone())],
+        ),
+    );
     out
 }
 
@@ -387,6 +405,16 @@ fn stored_vectors_open() {
     assert_eq!(
         chain_open(&c2, &WORKSPACE, 2, &get("container.chain")).unwrap(),
         w.container
+    );
+
+    assert_eq!(
+        check(
+            &get("container.decryption_proof"),
+            &WORKSPACE,
+            2,
+            &proof_key(&c2, &WORKSPACE, 2)
+        ),
+        Some(TOKEN)
     );
 
     let token = TokenKeys::derive(&TOKEN_SECRET).unwrap();

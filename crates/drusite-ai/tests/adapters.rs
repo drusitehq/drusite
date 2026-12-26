@@ -519,3 +519,37 @@ async fn a_meeting_summary_is_read_from_any_shape_and_raw_json_is_never_kept() {
     assert!(matches!(err, AiError::Malformed(_)), "{err}");
     assert_eq!(s.fake.seen.lock().unwrap().len() - before, 2, "asked twice");
 }
+
+/// A provider is whatever answers at an address someone typed: one that sends without end is
+/// stopped, and what it sent isn't kept.
+#[tokio::test]
+async fn an_answer_without_end_is_an_error() {
+    let s = Server::start().await;
+    let p = s.provider(Kind::OpenAiCompatible, None);
+    // A line that doesn't end.
+    s.answer(
+        200,
+        "text/event-stream",
+        format!("data: {}", "x".repeat(6 << 20)),
+        1 << 10,
+    );
+    let ev = events(&p, "qwen").await;
+    assert!(
+        matches!(&ev[..], [Err(AiError::Malformed(m))] if m.contains("too long")),
+        "{:?}",
+        ev.len()
+    );
+    // Words that don't.
+    let piece = json!({"choices":[{"index":0,"delta":{"content": "word ".repeat(2000)}}]});
+    let piece = format!("data: {piece}");
+    s.sse(&vec![piece.as_str(); 1000], 1 << 16);
+    let ev = events(&p, "qwen").await;
+    assert!(matches!(ev.last(), Some(Err(AiError::Malformed(_)))));
+    assert!(text(&ev).len() <= 4 << 20, "{}", text(&ev).len());
+    // And an error's explanation is read from its start.
+    s.answer(500, "text/plain", "sorry ".repeat(1 << 20), 1 << 16);
+    let ev = events(&p, "qwen").await;
+    assert!(
+        matches!(&ev[..], [Err(AiError::Refused { status: 500, message })] if message.len() < 400)
+    );
+}

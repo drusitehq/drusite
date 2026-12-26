@@ -10,13 +10,13 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { CoreClient } from "../core/client";
 import { MemoryCore } from "../core/memory";
 import type { BlockKind } from "../core/types";
-import { CELL, ROW, attrsOf, tableCells } from "./convert";
+import { CELL, ROW, attrsOf, paddedWidth, tableCells } from "./convert";
 import { tableHunks } from "./diff";
 import { createEditor } from "./editor";
 import { parseMarkdown, pasteMarkdown } from "./markdown";
 import { fitPaste } from "./paste";
 import { blockType, cellType, clipboardParser, schema, tableType } from "./schema";
-import { cellAt, cellPos, ops, pipeTable } from "./table";
+import { cellAt, cellPos, ops, pipeTable, selectLine } from "./table";
 
 beforeAll(() => {
   Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
@@ -254,6 +254,65 @@ describe("a table", () => {
     expect(items.filter((i) => i === "Delete table").length).toBe(1);
     [...document.querySelectorAll<HTMLButtonElement>(".tbl-menu .menu-item")].find((b) => b.textContent === "Delete row")!.click();
     expect(t.cells()).toEqual([["a", "b", ""]]);
+  });
+});
+
+describe("a table whose rows differ in length", () => {
+  /** `rows` rows of one cell each, then one of `cols`, with text at both ends. */
+  const lopsided = (rows: number, cols: number) => `first${ROW.repeat(rows - 1)}x${CELL.repeat(cols - 1)}last`;
+
+  it("is padded to a rectangle, as concurrent edits leave it", () => {
+    const span = (text: string) => [{ text, marks: {} as never }];
+    expect(tableCells(span(`a${CELL}b${CELL}c${ROW}d`)).map((r) => r.length)).toEqual([3, 3]);
+    // A sheet with a short first line, a wide one, a long one.
+    expect(paddedWidth([{ length: 1 }, ...Array.from({ length: 5000 }, () => ({ length: 40 }))])).toBe(40);
+    expect(paddedWidth([...Array.from({ length: 63 }, () => ({ length: 1 })), { length: 64 }])).toBe(64);
+    expect(paddedWidth([...Array.from({ length: 20_000 }, () => ({ length: 1 })), { length: 16 }])).toBe(16);
+  });
+
+  it("keeps its rows as they are when padding would make millions of cells, losing no text", async () => {
+    const text = lopsided(3000, 3000);
+    const rows = tableCells([{ text, marks: {} as never }]);
+    expect(rows.reduce((n, r) => n + r.length, 0)).toBe(2999 + 3000);
+    expect(rows[0]![0]![0]!.text).toBe("first");
+    expect(rows[2999]![2999]![0]!.text).toBe("last");
+  });
+
+  it("opens with more rows than a call takes arguments", () => {
+    expect(tableCells([{ text: ROW.repeat(200_000), marks: {} as never }])).toHaveLength(200_001);
+  });
+
+  it("is still typed in, moved through and changed", async () => {
+    const t = await setup({ type: "table", headerRow: false, headerColumn: false }, lopsided(300, 300));
+    const lengths = () => {
+      const out: number[] = [];
+      t.v.state.doc.nodeAt(t.tablePos())!.forEach((r) => out.push(r.childCount));
+      return out;
+    };
+    inCell(t, 0, 0);
+    t.type("!");
+    expect(lengths()).toEqual([...Array.from({ length: 299 }, () => 1), 300]);
+    const said = (await t.core())[0]!.spans.map((s) => s.text).join("");
+    expect(said).toBe(lopsided(300, 300).replace("first", "first!"));
+    // From a short row to the next, and back.
+    t.key("Tab");
+    expect(t.where()).toEqual([1, 0]);
+    t.key("Tab", { shiftKey: true });
+    expect(t.where()).toEqual([0, 0]);
+    // Up from past where the row above ends: its last cell.
+    inCell(t, 299, 299);
+    t.v.dispatch(selectLine(t.v.state, t.tablePos(), "col", 299)!);
+    t.key("ArrowUp");
+    const run = (make: (s: typeof t.v.state, p: number) => ReturnType<typeof ops.insertRow>) => t.v.dispatch(make(t.v.state, t.tablePos())!);
+    run((s, p) => ops.clearColumn(s, p, 200));
+    run((s, p) => ops.duplicateColumn(s, p, 200));
+    run((s, p) => ops.insertColumn(s, p, 100));
+    run((s, p) => ops.moveColumn(s, p, 5, 6));
+    expect(lengths().at(-1)).toBe(302);
+    // The first row's only cell goes with its column, not the table.
+    run((s, p) => ops.deleteColumn(s, p, 0));
+    expect(t.cells().at(-1)!.at(-1)).toBe("last");
+    expect(lengths().reduce((a, b) => a + b, 0)).toBeLessThan(1500);
   });
 });
 

@@ -29,7 +29,7 @@ use crate::{Error, Result};
 pub const STORE_FILE: &str = "workspace.drusite";
 
 /// The layout of the database itself (not of the documents in it).
-const STORE_SCHEMA: i32 = 19;
+const STORE_SCHEMA: i32 = 20;
 
 /// A vector as kept: page, block, the hash of its text, its scale and its int8 parts.
 pub type VectorRow = (String, String, Vec<u8>, f32, Vec<u8>);
@@ -118,10 +118,26 @@ fn activity_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<AgentActivityRow> {
     })
 }
 
+/// A meeting this device asked the server to work on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MeetingJob {
+    pub page: String,
+    /// The recording to transcribe, if that was asked.
+    pub blob: Option<String>,
+    /// Whether a summary was asked for.
+    pub summary: bool,
+    /// Its answer is in the page already.
+    pub written: bool,
+}
+
 /// Compact a document after this many logged updates…
 pub const COMPACT_AFTER_UPDATES: u64 = 500;
 /// …or once its logged updates add up to this many bytes.
 pub const COMPACT_AFTER_BYTES: u64 = 1024 * 1024;
+
+/// How many digits of an attachment's ID name its folder in the Markdown folder: enough that
+/// nobody finds one by trying.
+pub const BLOB_PREFIX: usize = 16;
 
 /// What kind of document a stored document is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -602,6 +618,31 @@ impl Store {
             )?;
             tx.commit()?;
         }
+        if version < 20 {
+            // A document is read and deleted only as its own workspace's, so each must have one.
+            // With one workspace here, any without are its; with several, `Core::place_docs` asks
+            // their trees. And the meetings this device asked the server to work on, so only an
+            // answer it asked for is written, into the page it asked about.
+            let tx = self.conn.transaction()?;
+            tx.execute_batch(
+                "UPDATE docs SET workspace = id
+                     WHERE workspace IS NULL AND kind = 'workspace';
+                 UPDATE docs SET workspace = (SELECT id FROM docs WHERE kind = 'workspace' AND workspace = id)
+                     WHERE workspace IS NULL
+                       AND (SELECT count(*) FROM docs WHERE kind = 'workspace' AND workspace = id) = 1;
+                 CREATE TABLE IF NOT EXISTS meeting_jobs (
+                     workspace TEXT NOT NULL,
+                     job       TEXT NOT NULL,
+                     page      TEXT NOT NULL,
+                     blob      TEXT,
+                     summary   INTEGER NOT NULL,
+                     written   INTEGER NOT NULL DEFAULT 0,
+                     PRIMARY KEY (workspace, job)
+                 ) STRICT, WITHOUT ROWID;
+                 PRAGMA user_version = 20;",
+            )?;
+            tx.commit()?;
+        }
         Ok(())
     }
 
@@ -773,6 +814,11 @@ impl Store {
             DocKind::Workspace => Some(id.to_owned()),
             DocKind::Page | DocKind::Tree => self.current.clone(),
         };
+        if self.is_elsewhere(id)? {
+            return Err(Error::Corrupt(format!(
+                "document {id} belongs to another workspace on this device"
+            )));
+        }
         let tx = self.conn.transaction()?;
         tx.execute(
             "INSERT INTO docs (id, kind, workspace) VALUES (?1, ?2, ?3)",
@@ -823,8 +869,72 @@ impl Store {
         Ok(())
     }
 
-    /// A document's newest snapshot and the updates after it, or `None` if it isn't stored.
+    /// Whether this device has document `id` at all, in any workspace.
+    pub fn has_doc(&self, id: &str) -> Result<bool> {
+        Ok(self
+            .conn
+            .prepare_cached("SELECT 1 FROM docs WHERE id = ?1")?
+            .exists([id])?)
+    }
+
+    /// Whether this device has document `id` as one of the open workspace's.
+    pub fn is_here(&self, id: &str) -> Result<bool> {
+        Ok(self
+            .conn
+            .prepare_cached("SELECT 1 FROM docs WHERE id = ?1 AND workspace IS ?2")?
+            .exists(params![id, self.current])?)
+    }
+
+    /// Whether document `id` is here, and isn't the open workspace's. What a workspace's tree
+    /// lists is anyone's who can edit it (or the server's), so a page listed there can be
+    /// another workspace's.
+    pub fn is_elsewhere(&self, id: &str) -> Result<bool> {
+        Ok(self
+            .conn
+            .prepare_cached("SELECT 1 FROM docs WHERE id = ?1 AND workspace IS NOT ?2")?
+            .exists(params![id, self.current])?)
+    }
+
+    /// The documents that say no workspace (see [`crate::Core::place_docs`]).
+    pub(crate) fn unplaced_docs(&self) -> Result<Vec<String>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id FROM docs WHERE workspace IS NULL ORDER BY id")?;
+        let ids = stmt
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(ids)
+    }
+
+    /// Notes that document `id`, which said no workspace, is `ws`'s.
+    pub(crate) fn place_doc(&mut self, id: &str, ws: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE docs SET workspace = ?2 WHERE id = ?1 AND workspace IS NULL",
+            params![id, ws],
+        )?;
+        Ok(())
+    }
+
+    /// Makes document `id` say no workspace, as one from long ago might.
+    #[cfg(test)]
+    pub(crate) fn lose_place(&self, id: &str) {
+        let _ = self
+            .conn
+            .execute("UPDATE docs SET workspace = NULL WHERE id = ?1", [id]);
+    }
+
+    /// A document of the open workspace: its newest snapshot and the updates after it. `None` if
+    /// it isn't stored, or is another workspace's.
     pub fn load(&self, id: &str) -> Result<Option<StoredDoc>> {
+        if self.is_here(id)? {
+            self.load_any(id)
+        } else {
+            Ok(None)
+        }
+    }
+
+    /// [`Self::load`], of any workspace.
+    fn load_any(&self, id: &str) -> Result<Option<StoredDoc>> {
         let snapshot: Option<(i64, Vec<u8>)> = self
             .conn
             .query_row(
@@ -960,11 +1070,63 @@ impl Store {
         tx.execute("DELETE FROM docs WHERE workspace = ?1", params![id])?;
         tx.execute("DELETE FROM vectors WHERE workspace = ?1", params![id])?;
         tx.execute("DELETE FROM blob_places WHERE workspace = ?1", params![id])?;
+        tx.execute("DELETE FROM meeting_jobs WHERE workspace = ?1", params![id])?;
         tx.execute(
             "DELETE FROM bridge_folders WHERE workspace = ?1",
             params![id],
         )?;
         tx.commit()?;
+        Ok(())
+    }
+
+    /// Remembers a meeting the server was asked to work on, until its answer is written.
+    pub fn put_meeting_job(
+        &mut self,
+        workspace: &str,
+        job: &str,
+        asked: &MeetingJob,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO meeting_jobs (workspace, job, page, blob, summary, written)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                workspace,
+                job,
+                asked.page,
+                asked.blob,
+                i64::from(asked.summary),
+                i64::from(asked.written)
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// What this device asked for as `job` of the open workspace, if it did.
+    pub fn meeting_job(&self, job: &str) -> Result<Option<MeetingJob>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT page, blob, summary, written FROM meeting_jobs
+                 WHERE workspace = ?1 AND job = ?2",
+                params![self.current, job],
+                |r| {
+                    Ok(MeetingJob {
+                        page: r.get(0)?,
+                        blob: r.get(1)?,
+                        summary: r.get::<_, i64>(2)? != 0,
+                        written: r.get::<_, i64>(3)? != 0,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    /// Forgets `job` of `workspace`: it's over, and the server knows.
+    pub fn delete_meeting_job(&mut self, workspace: &str, job: &str) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM meeting_jobs WHERE workspace = ?1 AND job = ?2",
+            params![workspace, job],
+        )?;
         Ok(())
     }
 
@@ -1287,13 +1449,22 @@ impl Store {
         self.set_device_value(ACCOUNT_EMAIL, email)
     }
 
-    /// Replaces the refresh token after a refresh (each one is good once).
-    pub fn set_refresh_token(&mut self, refresh_token: &str) -> Result<()> {
-        self.conn.execute(
-            "UPDATE account SET refresh_token = ?1 WHERE id = 1",
-            params![refresh_token],
+    /// Replaces the refresh token `spent` with the one it was refreshed for (each is good once).
+    /// Answers `false`, changing nothing, if this device has signed out or in again since it was
+    /// spent: the sign-in it belongs to is over.
+    pub fn replace_refresh_token(&mut self, spent: &str, refresh_token: &str) -> Result<bool> {
+        let replaced = self.conn.execute(
+            "UPDATE account SET refresh_token = ?2 WHERE id = 1 AND refresh_token = ?1",
+            params![spent, refresh_token],
         )?;
-        Ok(())
+        Ok(replaced > 0)
+    }
+
+    /// Whether `refresh_token` is the one this device is signed in with now.
+    pub fn is_signed_in_with(&self, refresh_token: &str) -> Result<bool> {
+        Ok(self
+            .account()?
+            .is_some_and(|a| a.refresh_token.as_deref() == Some(refresh_token)))
     }
 
     pub fn set_account_email(&mut self, email: &str) -> Result<()> {
@@ -1473,10 +1644,14 @@ impl Store {
         }
     }
 
-    /// Removes a document and everything kept about it. Its log, snapshots and sync state go
-    /// with it (foreign keys cascade).
+    /// Removes a document of the open workspace and everything kept about it. Its log, snapshots
+    /// and sync state go with it (foreign keys cascade). Another workspace's stays: a tree that
+    /// lists it doesn't make it its own.
     pub fn delete_doc(&mut self, id: &str) -> Result<()> {
-        self.conn.execute("DELETE FROM docs WHERE id = ?1", [id])?;
+        self.conn.execute(
+            "DELETE FROM docs WHERE id = ?1 AND workspace IS ?2",
+            params![id, self.current],
+        )?;
         Ok(())
     }
 
@@ -1548,6 +1723,14 @@ impl Store {
             .query_row("SELECT 1 FROM blobs WHERE id = ?1", [id], |_| Ok(()))
             .optional()?
             .is_some())
+    }
+
+    /// Whether this device has file `id` as one of the open workspace's.
+    pub fn blob_here(&self, id: &str) -> Result<bool> {
+        Ok(self
+            .conn
+            .prepare_cached("SELECT 1 FROM blob_places WHERE workspace = ?1 AND blob = ?2")?
+            .exists(params![self.current.as_deref().unwrap_or_default(), id])?)
     }
 
     /// Files of the open workspace the server doesn't have yet.
@@ -1939,16 +2122,21 @@ impl Store {
         Ok(())
     }
 
-    /// The attachment whose ID starts with `prefix`, if exactly one does.
+    /// The open workspace's attachment whose ID starts with `prefix`, the [`BLOB_PREFIX`] digits
+    /// the bridge names its folder by, if exactly one does. Fewer digits could be tried one after
+    /// another to find files, so they name nothing.
     pub fn blob_by_prefix(&self, prefix: &str) -> Result<Option<String>> {
-        if prefix.is_empty() || !prefix.bytes().all(|b| b.is_ascii_hexdigit()) {
+        if prefix.len() != BLOB_PREFIX || !prefix.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Ok(None);
         }
-        let mut stmt = self
-            .conn
-            .prepare("SELECT id FROM blobs WHERE id LIKE ?1 || '%' LIMIT 2")?;
+        let mut stmt = self.conn.prepare(
+            "SELECT blob FROM blob_places WHERE workspace = ?1 AND blob LIKE ?2 || '%' LIMIT 2",
+        )?;
         let ids: Vec<String> = stmt
-            .query_map([prefix], |r| r.get(0))?
+            .query_map(
+                params![self.current.as_deref().unwrap_or_default(), prefix],
+                |r| r.get(0),
+            )?
             .collect::<std::result::Result<_, _>>()?;
         Ok(match ids.as_slice() {
             [one] => Some(one.clone()),
@@ -1968,7 +2156,8 @@ impl Store {
         Ok(SavePoint::created(page.version()))
     }
 
-    /// Loads a page and the save point to continue saving it from.
+    /// Loads a page of the open workspace and the save point to continue saving it from. One of
+    /// another workspace is as unknown as one that isn't here.
     pub fn load_page(&self, id: PageId) -> Result<(Page, SavePoint)> {
         let stored = self
             .load(&id.to_string())?
@@ -2006,9 +2195,10 @@ impl Store {
         Ok(SavePoint::created(ws.version()))
     }
 
+    /// Loads a workspace's own document, open or not.
     pub fn load_workspace(&self, id: WorkspaceId) -> Result<(Workspace, SavePoint)> {
         let stored = self
-            .load(&id.to_string())?
+            .load_any(&id.to_string())?
             .ok_or_else(|| Error::UnknownDoc(id.to_string()))?;
         let ws = Workspace::load_all(&stored.parts())?;
         if ws.id() != id {
@@ -2060,7 +2250,10 @@ impl Store {
         };
         let mut parts: Vec<&[u8]> = vec![stored.snapshot.as_slice()];
         parts.extend(stored.updates.iter().map(Vec::as_slice));
-        let id = ws.attach_tree(&parts)?;
+        let id = tree
+            .parse()
+            .map_err(|_| Error::Corrupt(format!("a tree stored as {tree:?}")))?;
+        ws.attach_tree(id, &parts)?;
         Ok(Some(SavePoint::loaded(ws.tree_version(id)?, &stored)))
     }
 
@@ -2258,6 +2451,23 @@ mod tests {
         assert_eq!(version, STORE_SCHEMA);
     }
 
+    /// An answer to a refresh that comes after signing out, or in again, doesn't undo it.
+    #[test]
+    fn a_late_refresh_does_not_bring_a_sign_in_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = StoreKey::generate().unwrap();
+        let mut store = Store::open(&dir.path().join("store.db"), &key).unwrap();
+        store.sign_in("https://a/", "one", Some("me")).unwrap();
+        assert!(store.replace_refresh_token("one", "two").unwrap());
+        assert!(store.is_signed_in_with("two").unwrap());
+        store.sign_out().unwrap();
+        assert!(!store.replace_refresh_token("two", "three").unwrap());
+        assert!(store.account().unwrap().unwrap().refresh_token.is_none());
+        store.sign_in("https://a/", "other", Some("you")).unwrap();
+        assert!(!store.replace_refresh_token("two", "three").unwrap());
+        assert!(store.is_signed_in_with("other").unwrap());
+    }
+
     /// A store from before providers had models: the one model typed for "Chat" becomes that
     /// provider's first shown model, and nothing else changes.
     #[test]
@@ -2280,6 +2490,7 @@ mod tests {
                      ALTER TABLE sync_state DROP COLUMN unsent;
                      ALTER TABLE sync_state DROP COLUMN sent_at;
                      DROP TABLE clashes_waiting;
+                     DROP TABLE meeting_jobs;
                      INSERT INTO ai_providers (id, kind, name, base_url, api_key, created_at)
                          VALUES ('p1', 'openai-compatible', 'Gateway', 'https://x/v1', NULL, 1),
                                 ('p2', 'openai', 'OpenAI', NULL, 'sk-x', 2);

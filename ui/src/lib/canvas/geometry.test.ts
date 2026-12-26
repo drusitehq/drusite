@@ -200,3 +200,19 @@ it("finds shapes near a rectangle only", () => {
   const grid = new Grid([near, far], all);
   expect([...grid.query({ x: 0, y: 0, w: 100, h: 100 })]).toEqual([near.id]);
 });
+
+it("keeps a shape at any position, however far out, and finds it there", () => {
+  const near = shape("rect", [0, 0], [10, 10]);
+  // Far out but still counted in cells, past where they can be, and past the largest number.
+  const out = [1e12, 4.7e18, -4.7e18, 1e300, 1.7e308].map((x) => shape("rect", [x, -x], [1000, 1000]));
+  const nowhere = [NaN, Infinity].map((x) => shape("rect", [x, 0], [10, 10]));
+  const shapes = [near, ...out, ...nowhere];
+  const all = new Map(shapes.map((s) => [s.id, s]));
+  const grid = new Grid(shapes, all);
+  expect(grid.query({ x: 0, y: 0, w: 100, h: 100 })).toContain(near.id);
+  for (const s of out) expect(grid.query(bounds(s, all))).toContain(s.id);
+  // Moved back, it's an ordinary shape again.
+  const back = { ...out[1]!, at: [5000, 5000] as [number, number] };
+  grid.add(back, new Map(all).set(back.id, back));
+  expect(grid.query({ x: 0, y: 0, w: 100, h: 100 })).not.toContain(back.id);
+});

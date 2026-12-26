@@ -282,6 +282,14 @@ impl Core {
         let Some(there) = others.there.as_mut() else {
             return Ok(Vec::new());
         };
+        // Offered sealed, and the server says it isn't: nothing goes. What became of it is found
+        // out when its workspace is opened.
+        if waiting.encrypted && !s.encrypted {
+            if kind == WireKind::Workspace {
+                others.queue.retain(|(w, _, _)| *w != ws);
+            }
+            return Ok(vec![unsubscribe(doc)]);
+        }
         // The server lost this page: it's offered.
         if waiting.on_server
             && !s.created
@@ -315,6 +323,7 @@ impl Core {
         self.store.set_sync_state(&key, &state)?;
         if s.created {
             self.store.sent(&key, crate::trash::now_ms())?;
+            crate::e2ee::key_taken(&mut self.store, &doc).map_err(corrupt)?;
         }
         if s.created && kind == WireKind::Workspace {
             self.now_the_accounts(ws)?;
@@ -323,7 +332,6 @@ impl Core {
         // takes when it opens the workspace: what's here goes up then.
         if s.encrypted && !s.created && !waiting.on_server {
             if kind != WireKind::Page {
-                crate::e2ee::forget_container_keys(&mut self.store, &[doc]).map_err(corrupt)?;
                 others.queue.retain(|(w, _, _)| *w != ws);
             }
             return Ok(vec![unsubscribe(doc)]);
@@ -341,20 +349,27 @@ impl Core {
                     return Ok(None);
                 }
                 let update = if s.encrypted {
-                    let Some(sealer) = crate::e2ee::Sealer::load(&core.store)? else {
-                        return Ok(None);
-                    };
                     let container = core.container_of(doc);
+                    let Some(sealer) =
+                        crate::e2ee::Sealer::load(&core.store)?.filter(|s| s.holds(&container))
+                    else {
+                        return Ok(Some(None));
+                    };
                     sealer.seal(ws.as_uuid(), &container, &doc, kind, &updates, None)?
                 } else {
                     updates
                 };
-                Ok(Some((version, update)))
+                Ok(Some(Some((version, update))))
             })
             .map_err(corrupt)?;
-        let Some((version, update)) = push else {
-            self.store.all_sent(&key)?;
-            return Ok(vec![unsubscribe(doc)]);
+        let (version, update) = match push {
+            Some(Some(p)) => p,
+            // Its key isn't here (yet): it goes when its workspace is opened.
+            Some(None) => return Ok(vec![unsubscribe(doc)]),
+            None => {
+                self.store.all_sent(&key)?;
+                return Ok(vec![unsubscribe(doc)]);
+            }
         };
         let Some(session) = self.sync.as_mut() else {
             return Ok(Vec::new());

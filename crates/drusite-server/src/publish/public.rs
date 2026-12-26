@@ -8,7 +8,7 @@
 //! (no script at all), `no-referrer` (so a link's token never leaks to the sites it links to),
 //! an ETag with a short `max-age`, and `noindex` unless the page allows search engines.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
@@ -31,7 +31,7 @@ use uuid::Uuid;
 use super::render::{self, Links, Nav, PageDoc};
 use super::{plausible_token, token_hash};
 use crate::app::AppState;
-use crate::storage::BlobId;
+use crate::storage::{Apart, BlobId};
 use crate::sync::store;
 
 const CSS: &str = include_str!("../../assets/publish.css");
@@ -272,10 +272,12 @@ struct Live {
     /// What the link shows: the workspace tree, or for an end-to-end encrypted workspace the
     /// copy its device sent (docs/phase11.md §6).
     source: Source,
+    /// The pages its tree names that aren't the workspace's own (see [`elsewhere`]).
+    elsewhere: HashSet<Uuid>,
 }
 
 enum Source {
-    Tree(Workspace),
+    Tree(Box<Workspace>),
     Copy(drusite_model::published::PublishedCopy),
 }
 
@@ -321,14 +323,17 @@ async fn resolve(
     .bind(row.workspace_id)
     .fetch_one(&mut *conn)
     .await?;
+    let mut others = HashSet::new();
     let source = if encrypted {
         // The copy its device sent: until there is one, or while the page is in the trash, it
         // isn't on the web.
-        let copy: Option<serde_json::Value> =
-            sqlx::query_scalar("SELECT copy FROM published_copies WHERE page_id = $1")
-                .bind(row.page_id)
-                .fetch_optional(&mut *conn)
-                .await?;
+        let copy: Option<serde_json::Value> = sqlx::query_scalar(
+            "SELECT copy FROM published_copies WHERE page_id = $1 AND workspace_id = $2",
+        )
+        .bind(row.page_id)
+        .bind(row.workspace_id)
+        .fetch_optional(&mut *conn)
+        .await?;
         let Some(copy) = copy else {
             return Ok(None);
         };
@@ -353,7 +358,9 @@ async fn resolve(
         {
             return Ok(None);
         }
-        Source::Tree(tree)
+        let named: Vec<Uuid> = tree.all_pages().iter().map(|p| *p.as_uuid()).collect();
+        others = elsewhere(conn, row.workspace_id, &named).await?;
+        Source::Tree(Box::new(tree))
     };
     Ok(Some(Live {
         token: token.to_owned(),
@@ -364,6 +371,7 @@ async fn resolve(
         phc: row.password_phc,
         secret_version: row.secret_version,
         source,
+        elsewhere: others,
     }))
 }
 
@@ -383,6 +391,42 @@ fn file_key(token: &str, page: Uuid, blob: &str) -> String {
     URL_SAFE_NO_PAD.encode(&h.finalize().as_bytes()[..12])
 }
 
+/// Whether `page`'s document is one every member of `ws` has: in the workspace's own tree, not a
+/// restricted one.
+async fn is_ordinary(conn: &mut PgConnection, ws: Uuid, page: Uuid) -> anyhow::Result<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM documents
+                        WHERE id = $1 AND workspace_id = $2 AND kind = 'page' AND tree_id IS NULL)",
+    )
+    .bind(page)
+    .bind(ws)
+    .fetch_one(&mut *conn)
+    .await?)
+}
+
+/// Those of `pages` whose documents aren't the workspace's own: in a restricted tree, or in
+/// another workspace. Which page a place in the tree names is up to whoever edits it, and the
+/// public host reads as the system, so only `documents` says where a page really is. One that
+/// hasn't reached the server yet isn't among them: there's nothing of it to show but its title.
+async fn elsewhere(
+    conn: &mut PgConnection,
+    ws: Uuid,
+    pages: &[Uuid],
+) -> anyhow::Result<HashSet<Uuid>> {
+    let found: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM documents
+         WHERE id = ANY($1) AND NOT (workspace_id = $2 AND kind = 'page' AND tree_id IS NULL)",
+    )
+    .bind(pages)
+    .bind(ws)
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(found.into_iter().collect())
+}
+
+/// The most pages one link shows.
+const MAX_SITE_PAGES: usize = 10_000;
+
 /// The pages one link shares: its page and, when it includes subpages, every page below it
 /// that isn't in the trash.
 struct Site {
@@ -393,12 +437,13 @@ struct Site {
 
 impl Site {
     fn of(live: &Live) -> Option<Self> {
-        let all: HashMap<Uuid, PageNode> = match &live.source {
+        let mut all: HashMap<Uuid, PageNode> = match &live.source {
             Source::Tree(tree) => tree
                 .pages()
                 .ok()?
                 .into_iter()
                 .map(|n| (*n.id.as_uuid(), n))
+                .filter(|(id, _)| !live.elsewhere.contains(id))
                 .collect(),
             Source::Copy(copy) => copy
                 .nodes
@@ -426,15 +471,24 @@ impl Site {
                 })
                 .collect(),
         };
+        // Each page once: a copy a device sent can list a page under itself.
         let mut nodes = HashMap::new();
+        let mut seen = HashSet::from([live.page]);
         let mut stack = vec![live.page];
         while let Some(id) = stack.pop() {
-            let Some(node) = all.get(&id) else { continue };
+            let Some(node) = all.remove(&id) else {
+                continue;
+            };
             if live.include_subpages {
-                stack.extend(node.children.iter().map(|c| *c.as_uuid()));
+                stack.extend(
+                    node.children
+                        .iter()
+                        .map(|c| *c.as_uuid())
+                        .filter(|c| seen.insert(*c)),
+                );
             }
-            nodes.insert(id, node.clone());
-            if nodes.len() > 10_000 {
+            nodes.insert(id, node);
+            if nodes.len() >= MAX_SITE_PAGES {
                 break;
             }
         }
@@ -689,6 +743,9 @@ async fn page_response(
             else {
                 return Ok(None);
             };
+            if !is_ordinary(&mut tx, live.ws, target).await? {
+                return Ok(None);
+            }
             tx.commit().await?;
             crate::analytics::public_view(state, live.ws, target).await;
             let loaded = Page::load_all(&doc.parts())?;
@@ -705,9 +762,11 @@ async fn page_response(
     };
     // The way down from the shared page, and the shared pages just inside this one.
     let mut trail = Vec::new();
+    let mut passed = HashSet::from([target]);
     let mut at = node.parent.map(|p| *p.as_uuid());
     while target != live.page
         && let Some(p) = at
+        && passed.insert(p)
     {
         let Some(n) = site.nodes.get(&p) else { break };
         trail.push(Nav {
@@ -946,6 +1005,9 @@ async fn file_response(
             else {
                 return Ok(None);
             };
+            if !is_ordinary(&mut tx, live.ws, target).await? {
+                return Ok(None);
+            }
             Page::load_all(&doc.parts())?.blocks()?
         }
     };
@@ -984,21 +1046,28 @@ async fn file_response(
         };
         let bytes = if matches!(live.source, Source::Copy(_)) {
             // An encrypted workspace's: the readable copy its device sent for this link.
-            let address: Option<String> = sqlx::query_scalar(
-                "SELECT address FROM published_files WHERE page_id = $1 AND blob = $2",
+            let found: Option<(String, bool)> = sqlx::query_as(
+                "SELECT address, apart FROM published_files
+                 WHERE page_id = $1 AND blob = $2 AND workspace_id = $3",
             )
             .bind(live.page)
             .bind(blob.as_str())
+            .bind(live.ws)
             .fetch_optional(&mut *tx)
             .await?;
             tx.commit().await?;
-            let Some(address) = address.and_then(|a| BlobId::parse(&a)) else {
+            let Some((address, apart)) =
+                found.and_then(|(a, apart)| Some((BlobId::parse(&a)?, apart)))
+            else {
                 return Ok(None);
             };
-            state
-                .blobs()
-                .get_sealed(WorkspaceId::from_uuid(live.ws), &address)
-                .await?
+            let ws = WorkspaceId::from_uuid(live.ws);
+            if apart {
+                let kept = Apart::Published(live.page);
+                state.blobs().get_apart(ws, kept, &address).await?
+            } else {
+                state.blobs().get_sealed(ws, &address).await?
+            }
         } else {
             let Some((version, address)) =
                 crate::attachments::find_blob(state, &mut tx, live.ws, &blob).await?

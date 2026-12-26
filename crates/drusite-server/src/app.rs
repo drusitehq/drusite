@@ -207,7 +207,7 @@ pub fn router(state: AppState) -> Router {
         .merge(crate::share_groups::routes())
         .merge(crate::mcp::routes(&state))
         .merge(crate::publish::routes())
-        .merge(crate::members::routes())
+        .merge(crate::members::routes(&state))
         .merge(crate::account_deletion::routes())
         .merge(crate::access::routes())
         .merge(crate::analytics::routes())

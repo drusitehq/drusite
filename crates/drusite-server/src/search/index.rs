@@ -4,11 +4,13 @@
 //! rows in `search_blocks` and `search_embeddings` up to date.
 
 use std::collections::{HashMap, HashSet};
+use std::panic::AssertUnwindSafe;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use drusite_crdt::{Page, Workspace};
 use drusite_model::{BlockKind, WorkspaceId};
+use futures_util::FutureExt as _;
 use uuid::Uuid;
 
 use super::{TITLE_BLOCK, vector_literal};
@@ -139,7 +141,12 @@ async fn round(state: &AppState) -> anyhow::Result<usize> {
         return Ok(due.len());
     }
     for (doc, attempts) in &due {
-        if let Err(error) = index_doc(state, *doc).await {
+        // A document this can't get through must not end the indexing of every other one.
+        let indexed = AssertUnwindSafe(index_doc(state, *doc))
+            .catch_unwind()
+            .await;
+        let indexed = indexed.unwrap_or_else(|_| Err(anyhow::anyhow!("indexing it panicked")));
+        if let Err(error) = indexed {
             let attempts = attempts + 1;
             if attempts >= MAX_ATTEMPTS {
                 tracing::error!(%doc, %error, "giving up indexing a document");
@@ -197,10 +204,19 @@ fn rows_of(doc: &store::OpenedDoc, id: Uuid) -> anyhow::Result<Vec<(Uuid, Uuid, 
     })
 }
 
-/// Each database row's values as one line ("Status: Done · Priority: High").
+/// The most text one row's values are indexed by, in bytes: PostgreSQL refuses to index a text
+/// of more than about a megabyte.
+const ROW_TEXT: usize = 500_000;
+/// And all the rows' of one document.
+const ROWS_TEXT: usize = 64 << 20;
+
+/// Each database row's values as one line ("Status: Done · Priority: High"). Every row of every
+/// database is computed here, in the server's own process, so what that may cost is bounded:
+/// rows and values past it are found by their titles alone.
 pub fn row_values(ws: &Workspace) -> anyhow::Result<HashMap<drusite_model::PageId, String>> {
     use drusite_db::compute::{Db, utc_now};
-    let db = Db::new(ws, utc_now(), 0);
+    let db = Db::new(ws, utc_now(), 0).on_server();
+    let mut room = ROWS_TEXT;
     let mut out = HashMap::new();
     for p in ws
         .pages()?
@@ -211,20 +227,28 @@ pub fn row_values(ws: &Workspace) -> anyhow::Result<HashMap<drusite_model::PageI
             continue;
         };
         for row in db.all_rows(p.id) {
-            let parts: Vec<String> = row
-                .cells
-                .iter()
-                .filter(|c| c.property != drusite_model::database::TITLE && !c.text.is_empty())
-                .filter_map(|c| {
-                    Some(format!(
-                        "{}: {}",
-                        schema.property(&c.property)?.name,
-                        c.text
-                    ))
-                })
-                .collect();
-            if !parts.is_empty() {
-                out.insert(row.id, parts.join(" · "));
+            let mut line = String::new();
+            for c in &row.cells {
+                let Some(name) = schema
+                    .property(&c.property)
+                    .filter(|p| p.id != drusite_model::database::TITLE && !c.text.is_empty())
+                    .map(|p| &p.name)
+                else {
+                    continue;
+                };
+                if line.len() + name.len() + c.text.len() > ROW_TEXT.min(room) {
+                    continue;
+                }
+                if !line.is_empty() {
+                    line.push_str(" · ");
+                }
+                line.push_str(name);
+                line.push_str(": ");
+                line.push_str(&c.text);
+            }
+            room = room.saturating_sub(line.len());
+            if !line.is_empty() {
+                out.insert(row.id, line);
             }
         }
     }
@@ -233,6 +257,17 @@ pub fn row_values(ws: &Workspace) -> anyhow::Result<HashMap<drusite_model::PageI
 
 type Key = (Uuid, Uuid);
 
+/// Whether `doc` is still here and not end-to-end encrypted, held so until the transaction ends:
+/// encrypting a document waits for it, and then deletes what was indexed.
+async fn still_readable(conn: &mut sqlx::PgConnection, doc: Uuid) -> Result<bool, sqlx::Error> {
+    let found: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM documents WHERE id = $1 AND NOT encrypted FOR SHARE")
+            .bind(doc)
+            .fetch_optional(&mut *conn)
+            .await?;
+    Ok(found.is_some())
+}
+
 async fn index_doc(state: &AppState, doc: Uuid) -> anyhow::Result<()> {
     let config = &state.config().search;
     let mut tx = state.db().as_system().await?;
@@ -240,8 +275,26 @@ async fn index_doc(state: &AppState, doc: Uuid) -> anyhow::Result<()> {
         return Ok(()); // deleted
     };
     let ws = opened.workspace;
-    let titles = opened.kind == "workspace" || opened.kind == "tree";
-    let rows = rows_of(&opened, doc)?;
+    let tree = (opened.kind == "tree").then_some(doc);
+    let titles = opened.kind == "workspace" || tree.is_some();
+    let mut rows = rows_of(&opened, doc)?;
+    if titles {
+        // Only the pages that are listed here: which page a place in the tree names is up to
+        // whoever edits it, and one of another tree's isn't this document's to index.
+        let named: Vec<Uuid> = rows.iter().map(|(p, _, _)| *p).collect();
+        let here: HashSet<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM documents WHERE id = ANY($1) AND workspace_id = $2
+               AND kind = 'page' AND tree_id IS NOT DISTINCT FROM $3",
+        )
+        .bind(&named)
+        .bind(ws)
+        .bind(tree)
+        .fetch_all(&mut *tx)
+        .await?
+        .into_iter()
+        .collect();
+        rows.retain(|(p, _, _)| here.contains(p));
+    }
     let key = state
         .keys()
         .current(&mut tx, WorkspaceId::from_uuid(ws))
@@ -279,6 +332,49 @@ async fn index_doc(state: &AppState, doc: Uuid) -> anyhow::Result<()> {
         wanted.insert((page, block), (text, h));
     }
 
+    if titles {
+        // Pages back in the tree (restored from the trash) need their blocks indexed again.
+        let back: Vec<Uuid> = wanted
+            .keys()
+            .filter(|k| !existing.contains_key(k))
+            .map(|(p, _)| *p)
+            .collect();
+        sqlx::query(
+            "INSERT INTO search_queue (doc_id, workspace_id)
+             SELECT id, workspace_id FROM documents
+             WHERE id = ANY($1) AND workspace_id = $2 AND NOT encrypted
+             ON CONFLICT (doc_id) DO UPDATE SET queued_at = now(), attempts = 0",
+        )
+        .bind(&back)
+        .bind(ws)
+        .execute(&mut *tx)
+        .await?;
+    } else {
+        // A new page can be indexed after the document that lists it was, which left it out then:
+        // that one again, for its title.
+        sqlx::query(
+            "INSERT INTO search_queue (doc_id, workspace_id)
+             SELECT l.id, l.workspace_id FROM documents d
+             JOIN documents l ON l.id = coalesce(d.tree_id, d.workspace_id) AND NOT l.encrypted
+             WHERE d.id = $1 AND NOT EXISTS (
+                 SELECT 1 FROM search_blocks b
+                 WHERE b.workspace_id = $2 AND b.page_id = $1 AND b.block_id = $3)
+             ON CONFLICT (doc_id) DO NOTHING",
+        )
+        .bind(doc)
+        .bind(ws)
+        .bind(TITLE_BLOCK)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+
+    // What's queued above is committed first: nothing else is waited for while the document is
+    // held.
+    let mut tx = state.db().as_system().await?;
+    if !still_readable(&mut tx, doc).await? {
+        return Ok(());
+    }
     for ((page, block), (text, h)) in &wanted {
         if existing.get(&(*page, *block)) == Some(h) {
             continue;
@@ -319,31 +415,20 @@ async fn index_doc(state: &AppState, doc: Uuid) -> anyhow::Result<()> {
         }
     }
     if titles {
-        // Pages back in the tree (restored from the trash) need their blocks indexed again.
-        let back: Vec<Uuid> = wanted
-            .keys()
-            .filter(|k| !existing.contains_key(k))
-            .map(|(p, _)| *p)
-            .collect();
-        sqlx::query(
-            "INSERT INTO search_queue (doc_id, workspace_id)
-             SELECT id, workspace_id FROM documents
-             WHERE id = ANY($1) AND workspace_id = $2 AND NOT encrypted
-             ON CONFLICT (doc_id) DO UPDATE SET queued_at = now(), attempts = 0",
-        )
-        .bind(&back)
-        .bind(ws)
-        .execute(&mut *tx)
-        .await?;
         // Pages no longer in the tree (deleted, or in the trash): everything indexed for them
-        // goes.
+        // goes. Pages of the workspace's other trees are those trees' to index.
         let live: Vec<Uuid> = wanted.keys().map(|(p, _)| *p).collect();
         for table in ["search_blocks", "search_embeddings"] {
             sqlx::query(sqlx::AssertSqlSafe(format!(
-                "DELETE FROM {table} WHERE workspace_id = $1 AND NOT (page_id = ANY($2))"
+                "DELETE FROM {table} WHERE workspace_id = $1 AND NOT (page_id = ANY($2))
+                   AND (CASE WHEN $3::uuid IS NULL
+                        THEN page_id NOT IN (SELECT id FROM documents WHERE tree_id IS NOT NULL
+                                               AND workspace_id = $1)
+                        ELSE page_id IN (SELECT id FROM documents WHERE tree_id = $3) END)"
             )))
             .bind(ws)
             .bind(&live)
+            .bind(tree)
             .execute(&mut *tx)
             .await?;
         }
@@ -432,6 +517,10 @@ async fn embed(
             ensure_ann_index(state, embedder, &model, first.len()).await;
         }
         let mut tx = state.db().as_system().await?;
+        // The provider took its time: the document may have been encrypted, or deleted, since.
+        if !still_readable(&mut tx, doc).await? {
+            return Ok(());
+        }
         for (((page, block), (_, h)), v) in chunk.iter().zip(vectors) {
             let Some(literal) = vector_literal(&v) else {
                 tracing::warn!(%page, %block, "the embedding model returned a vector that isn't finite");
@@ -487,4 +576,64 @@ async fn ensure_ann_index(state: &AppState, embedder: &super::Embedder, model: &
 /// A SQL string literal.
 pub(super) fn quote_literal(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use drusite_model::database::{PropertyDef, PropertyKind};
+
+    use super::*;
+
+    /// A workspace anyone can make holds whatever they put in it. It's indexed without what can't
+    /// be computed, and again after every restart, so it must not take the server down.
+    #[test]
+    fn a_database_that_asks_for_too_much_is_indexed_by_the_rest() {
+        let mut ws = Workspace::create().unwrap();
+        let db = ws.create_database(None, "Rows", false).unwrap().0.id();
+        let mega = "repeat(repeat(\"x\", 1000), 1000)";
+        let deep = format!("{}1{}", "(".repeat(20_000), ")".repeat(20_000));
+        let long = format!("1{}", "+1".repeat(500_000));
+        for (name, expression) in [
+            ("Replaced", format!("replaceAll({mega}, \"x\", {mega})")),
+            ("Joined", format!("join(split({mega}, \"\"), {mega})")),
+            (
+                "Doubled",
+                format!(
+                    "lets(a, {mega}, b, a+a, c, b+b, d, c+c, e, d+d, f, e+e, g, f+f, h, g+g, h+h)"
+                ),
+            ),
+            (
+                "Mapped",
+                format!("map(split(repeat(\"x\", 10000), \"\"), {mega})"),
+            ),
+            ("Long", mega.to_owned()),
+            ("Deep", deep),
+            ("Chain", long),
+            ("Far", "dateAdd(now(), 1e300, \"weeks\")".to_owned()),
+            ("Sum", "1 + 2".to_owned()),
+        ] {
+            let def = PropertyDef {
+                id: name.to_lowercase(),
+                name: name.to_owned(),
+                kind: PropertyKind::Formula { expression },
+                options: Vec::new(),
+                position: 1.0,
+                description: None,
+            };
+            ws.put_property(db, &def).unwrap();
+        }
+        let rows: Vec<_> = (0..200)
+            .map(|i| ws.create_page(Some(db), &format!("Row {i}")).unwrap().id())
+            .collect();
+        // On as much stack as a worker thread of the server has.
+        let values = std::thread::Builder::new()
+            .stack_size(2 << 20)
+            .spawn(move || row_values(&ws).unwrap())
+            .unwrap()
+            .join()
+            .unwrap();
+        assert_eq!(values[&rows[0]], "Sum: 3");
+        assert!(values.values().map(String::len).sum::<usize>() < 10_000);
+    }
 }

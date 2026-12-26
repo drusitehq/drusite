@@ -291,13 +291,14 @@ impl Provider {
         if status.is_success() {
             return Ok(response);
         }
-        let body = response.text().await.unwrap_or_default();
+        // The reason is at the start of it, if anywhere.
+        let (body, _) = read(response, 64 << 10).await.unwrap_or_default();
         Err(AiError::from_status(status.as_u16(), &body))
     }
 
     pub(crate) async fn json(&self, request: RequestBuilder) -> Result<serde_json::Value, AiError> {
         let response = self.send(request.timeout(CALL_TIMEOUT)).await?;
-        let text = response.text().await.map_err(|e| AiError::network(&e))?;
+        let text = body(response).await?;
         serde_json::from_str(&text).map_err(|_| {
             AiError::Malformed(format!(
                 "expected JSON, got “{}”",
@@ -397,6 +398,31 @@ impl Provider {
             }
         }
         Ok(out)
+    }
+}
+
+/// The most an answer that isn't streamed may hold, in bytes: more than the largest batch of
+/// embeddings.
+const MAX_BODY: usize = 64 << 20;
+
+/// The start of an answer's body, up to `most` bytes, and whether that's all of it.
+async fn read(mut response: reqwest::Response, most: usize) -> Result<(String, bool), AiError> {
+    let mut out = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|e| AiError::network(&e))? {
+        let room = most - out.len();
+        out.extend_from_slice(&chunk[..chunk.len().min(room)]);
+        if chunk.len() > room {
+            return Ok((String::from_utf8_lossy(&out).into_owned(), false));
+        }
+    }
+    Ok((String::from_utf8_lossy(&out).into_owned(), true))
+}
+
+/// An answer's whole body.
+pub(crate) async fn body(response: reqwest::Response) -> Result<String, AiError> {
+    match read(response, MAX_BODY).await? {
+        (text, true) => Ok(text),
+        _ => Err(AiError::Malformed("the answer is far too long".to_owned())),
     }
 }
 

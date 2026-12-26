@@ -295,6 +295,9 @@ class Requests {
     const client = this.client;
     if (!client) return;
     await this.act(async () => {
+      // A code from an earlier try isn't this one's.
+      const { [r.id]: _, ...codes } = this.codes;
+      this.codes = codes;
       const answered = await flow.answer(client, r);
       this.here.add(r.id);
       this.replace(answered);

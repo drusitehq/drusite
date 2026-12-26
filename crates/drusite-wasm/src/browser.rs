@@ -37,6 +37,10 @@ fn js_error(e: impl std::fmt::Display) -> JsError {
     JsError::new(&e.to_string())
 }
 
+fn invalid(message: &str) -> drusite_core::api::ApiError {
+    drusite_core::api::ApiError::new(drusite_core::api::ErrorCode::Invalid, message)
+}
+
 fn frames(messages: Vec<ClientMessage>) -> Array {
     messages
         .iter()
@@ -195,10 +199,12 @@ impl WasmCore {
             .then(|| drusite_core::sync::NO_KEYS.to_owned())
     }
 
-    /// The open workspace isn't this person's any more: `removed` or `deleted`.
+    /// Workspace `id`, open when the server was asked about it, isn't this person's any more:
+    /// `removed` or `deleted`.
     #[wasm_bindgen(js_name = loseWorkspace)]
-    pub fn lose_workspace(&mut self, why: &str) -> Result<(), JsError> {
-        self.core.lose_workspace(why).map_err(js_error)
+    pub fn lose_workspace(&mut self, id: &str, why: &str) -> Result<(), JsError> {
+        let id = id.parse().map_err(js_error)?;
+        self.core.lose_workspace(id, why).map_err(js_error)
     }
 
     /// Whether this browser holds nothing of its own yet (a first visit, or just signed out).
@@ -228,9 +234,11 @@ impl WasmCore {
             server_ai: bool,
         }
         let list: Vec<Info> = serde_json::from_str(account).map_err(js_error)?;
-        for w in list.iter().filter(|w| w.encrypted) {
-            let _ = self.core.mark_workspace_encrypted(w.id);
-            let _ = self.core.set_workspace_server_ai(w.id, w.server_ai);
+        for w in &list {
+            let _ = self.core.workspace_listed(w.id, w.encrypted);
+            if w.encrypted {
+                let _ = self.core.set_workspace_server_ai(w.id, w.server_ai);
+            }
         }
         let named: Vec<(String, String, String)> = list
             .iter()
@@ -351,6 +359,13 @@ impl WasmCore {
     /// and the blocks they came from), `answered {conversation, question, asked, sources, text,
     /// model?, modelRef?, error?}` (keeps the chat; the message and what it cited),
     /// `wanted {model, max}` (texts that need vectors) and `made {model, vectors}`.
+    ///
+    /// Each names the `workspace` it began in. If another has been opened since, it's refused; and
+    /// so is what reads text to send (`prompt`, `wanted`, `meetingNotes`) once the server's AI is
+    /// off there. For `workspace`, open or not: `serverAi {enabled}` keeps an owner's choice,
+    /// `refused` that the server said no, `stillOn` answers whether it's on still, and
+    /// `meetingAsked {job, page, blob?, summary}` and `meetingOver {job}` keep which meetings this
+    /// browser asked for.
     #[wasm_bindgen(js_name = askHere)]
     pub fn ask_here(&mut self, op: &str, args: &str) -> String {
         let v: serde_json::Value = serde_json::from_str(args).unwrap_or_default();
@@ -358,7 +373,52 @@ impl WasmCore {
         let o = |k: &str| v[k].as_str().map(str::to_owned);
         let json =
             |r: Result<serde_json::Value, drusite_core::api::ApiError>| crate::answer_json(r);
+        let done = |r: Result<(), drusite_core::api::ApiError>| {
+            crate::answer_json(r.map(|()| serde_json::Value::Null))
+        };
+        let Ok(ws) = s("workspace").parse::<WorkspaceId>() else {
+            return json(Err(invalid("no workspace")));
+        };
+        let page = || s("page").parse().map_err(|_| invalid("not a page"));
+        let job = || s("job").parse().map_err(|_| invalid("not a job"));
+        let allowed = match op {
+            "serverAi" | "refused" | "meetingAsked" | "meetingOver" => Ok(()),
+            "stillOn" => self.core.server_ai_still_on(ws),
+            "prompt" | "wanted" | "meetingNotes" => self.core.may_send_text(ws),
+            _ => self.core.still_open(ws),
+        };
+        if allowed.is_err() {
+            return done(allowed);
+        }
         match op {
+            "stillOn" => done(Ok(())),
+            "serverAi" => done(
+                self.core
+                    .choose_server_ai(ws, v["enabled"].as_bool().unwrap_or(false)),
+            ),
+            "refused" => done(self.core.set_workspace_server_ai(ws, false)),
+            "offToKeep" => json(Ok(serde_json::json!(
+                self.core.server_ai_off_to_keep() == Some(ws)
+            ))),
+            "meetingAsked" => done((|| {
+                self.core.meeting_asked(
+                    ws,
+                    job()?,
+                    page()?,
+                    o("blob").as_deref(),
+                    v["summary"].as_bool().unwrap_or(false),
+                )
+            })()),
+            "meetingOver" => done(job().and_then(|j| self.core.meeting_over(ws, j))),
+            // How a job the server lists is doing: shown if this browser asked for it.
+            "meetingProgress" => json((|| {
+                let (page, job) = (page()?, job()?);
+                let known = match o("status") {
+                    Some(status) => self.core.sealed_meeting_status(page, job, &status)?,
+                    None => self.core.asked_for_meeting(page, job)?,
+                };
+                Ok(serde_json::json!(known))
+            })()),
             "conversations" => json(
                 self.core
                     .local_conversations()
@@ -428,34 +488,17 @@ impl WasmCore {
                         .map(|()| serde_json::Value::Null),
                 )
             }
-            "meetingNotes" => {
-                let page = s("page").parse().map_err(|_| {
-                    drusite_core::api::ApiError::new(
-                        drusite_core::api::ErrorCode::Invalid,
-                        "not a page",
-                    )
-                });
-                json(page.and_then(|p| {
-                    let notes = self.core.meeting_notes(p)?;
-                    let transcript = self.core.meeting_transcript(p)?;
-                    let instructions = self.core.settings()?.meeting_instructions;
-                    Ok(serde_json::json!({
-                        "notes": notes, "transcript": transcript, "instructions": instructions,
-                    }))
+            "meetingNotes" => json(page().and_then(|p| {
+                let notes = self.core.meeting_notes(p)?;
+                let transcript = self.core.meeting_transcript(p)?;
+                let instructions = self.core.settings()?.meeting_instructions;
+                Ok(serde_json::json!({
+                    "notes": notes, "transcript": transcript, "instructions": instructions,
                 }))
+            })),
+            "meetingStatus" => {
+                done(page().and_then(|p| self.core.set_meeting_status(p, o("status").as_deref())))
             }
-            "meetingStatus" => json(
-                s("page")
-                    .parse()
-                    .map_err(|_| {
-                        drusite_core::api::ApiError::new(
-                            drusite_core::api::ErrorCode::Invalid,
-                            "not a page",
-                        )
-                    })
-                    .and_then(|p| self.core.set_meeting_status(p, o("status").as_deref()))
-                    .map(|()| serde_json::Value::Null),
-            ),
             "meetingArrived" => {
                 use base64::Engine as _;
                 let b = |k: &str| {
@@ -463,38 +506,41 @@ impl WasmCore {
                         .decode(s(k))
                         .unwrap_or_default()
                 };
-                let bad = |m: &str| {
-                    drusite_core::api::ApiError::new(drusite_core::api::ErrorCode::Invalid, m)
-                };
                 let arrived = (|| {
-                    let page = s("page").parse().map_err(|_| bad("not a page"))?;
-                    let job = s("job").parse().map_err(|_| bad("not a job"))?;
                     let version = v["version"]
                         .as_u64()
                         .and_then(|n| u32::try_from(n).ok())
-                        .ok_or_else(|| bad("no key version"))?;
-                    self.core
-                        .sealed_meeting_arrived(page, job, version, &b("key"), &b("result"))
+                        .ok_or_else(|| invalid("no key version"))?;
+                    self.core.sealed_meeting_arrived(
+                        page()?,
+                        job()?,
+                        version,
+                        &b("key"),
+                        &b("result"),
+                    )
                 })();
-                json(arrived.map(|()| serde_json::Value::Null))
+                json(arrived.map(|taken| serde_json::json!(taken)))
             }
-            _ => json(Err(drusite_core::api::ApiError::new(
-                drusite_core::api::ErrorCode::Invalid,
-                "no such call",
-            ))),
+            _ => json(Err(invalid("no such call"))),
         }
     }
 
     // ---- Published pages of an encrypted workspace, sent as readable copies ----
 
     /// Keeps how `page` is shared (the JSON of a `ShareInfo` the server answered) in the
-    /// workspace document, where the server can't write it in an encrypted workspace.
+    /// workspace document, where the server can't write it in an encrypted workspace. `asked` is
+    /// what the person asked (the JSON of a `ShareAsked`), which the answer can't go beyond.
+    /// Answers how it's shared, as [`Self::handle`] answers.
     #[wasm_bindgen(js_name = mirrorShare)]
-    pub fn mirror_share(&mut self, page: &str, share: &str) {
-        let (Ok(page), Ok(share)) = (page.parse(), serde_json::from_str(share)) else {
-            return;
-        };
-        let _ = self.core.mirror_share(page, &share);
+    pub fn mirror_share(&mut self, page: &str, share: &str, asked: &str) -> String {
+        let read = |e: serde_json::Error| invalid(&e.to_string());
+        let kept = (|| {
+            let page = page.parse().map_err(|_| invalid("not a page"))?;
+            let share = serde_json::from_str(share).map_err(read)?;
+            let asked = serde_json::from_str(asked).map_err(read)?;
+            self.core.mirror_share(page, &share, asked)
+        })();
+        crate::answer_json(kept.map(|s| serde_json::to_value(s).unwrap_or_default()))
     }
 
     /// Published pages whose copies are due to be sent.

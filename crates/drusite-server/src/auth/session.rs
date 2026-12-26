@@ -85,14 +85,24 @@ pub fn read_cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
 pub struct BrowserSession {
     pub user: UserId,
     pub method: Method,
+    /// The account's epoch: what this session adds to the account is refused once it moved on.
+    pub epoch: i64,
 }
 
-/// Signs the browser in: stores a new session and returns its `Set-Cookie`.
-pub async fn start(state: &AppState, user: UserId, method: Method) -> AuthResult<HeaderValue> {
+/// Signs the browser in: stores a new session and returns its `Set-Cookie`. `epoch` is the
+/// account's from when the person was checked.
+pub async fn start(
+    state: &AppState,
+    user: UserId,
+    epoch: i64,
+    method: Method,
+) -> AuthResult<HeaderValue> {
     let token = secret::generate(Kind::Session)?;
     let hours = i64::from(state.config().auth.session_hours);
     let hash = secret::hash(Kind::Session, &token)
         .ok_or_else(|| AuthError::internal(anyhow::anyhow!("a new session token didn't hash")))?;
+    let mut tx = state.db().pool().begin().await?;
+    super::users::hold(&mut tx, user, epoch).await?;
     sqlx::query(
         "INSERT INTO browser_sessions (token_hash, user_id, method, expires_at)
          VALUES ($1, $2, $3, $4)",
@@ -101,8 +111,9 @@ pub async fn start(state: &AppState, user: UserId, method: Method) -> AuthResult
     .bind(user.as_uuid())
     .bind(method.as_str())
     .bind(OffsetDateTime::now_utc() + Duration::hours(hours))
-    .execute(state.db().pool())
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
     Ok(cookie(
         state,
         session_cookie_name(state),
@@ -119,18 +130,20 @@ pub async fn current(state: &AppState, headers: &HeaderMap) -> AuthResult<Option
     else {
         return Ok(None);
     };
-    let row: Option<(Uuid, String)> = sqlx::query_as(
-        "SELECT s.user_id, s.method FROM browser_sessions s JOIN users u ON u.id = s.user_id
+    let row: Option<(Uuid, String, i64)> = sqlx::query_as(
+        "SELECT s.user_id, s.method, u.sign_in_epoch
+         FROM browser_sessions s JOIN users u ON u.id = s.user_id
          WHERE s.token_hash = $1 AND s.expires_at > now() AND u.disabled_at IS NULL",
     )
     .bind(hash.as_slice())
     .fetch_optional(state.db().pool())
     .await?;
-    Ok(row.and_then(|(user, method)| {
+    Ok(row.and_then(|(user, method, epoch)| {
         let method = serde_json::from_value(serde_json::Value::String(method)).ok()?;
         Some(BrowserSession {
             user: UserId::from_uuid(user),
             method,
+            epoch,
         })
     }))
 }

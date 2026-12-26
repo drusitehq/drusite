@@ -220,8 +220,24 @@ fn read<T: serde::de::DeserializeOwned>(
             },
         });
     }
+    // "Not now" from the server itself, with a reason that isn't its being down.
+    if status == http::StatusCode::SERVICE_UNAVAILABLE
+        && let Ok(e) = response.body_mut().read_json::<OAuthError>()
+        && AI_OFF.contains(&e.error.as_str())
+    {
+        return Err(HttpError::Refused {
+            code: e.error,
+            description: e.error_description,
+            server_time: None,
+        });
+    }
     Err(HttpError::Network(format!("the server answered {status}")))
 }
+
+/// The server's codes for not reading an encrypted workspace when asked: its owner said no, or its
+/// own configuration does.
+pub(crate) const AI_OFF: [&str; 2] = [NOT_OPTED_IN, "server_ai_off"];
+pub(crate) const NOT_OPTED_IN: &str = "not_opted_in";
 
 /// Runs a blocking HTTP call off the async threads.
 async fn blocking<T: Send + 'static>(
@@ -534,10 +550,16 @@ impl Supervisor {
     }
 
     pub(crate) fn workspace(&self) -> Result<String, String> {
+        self.open_workspace().map(|ws| ws.to_string())
+    }
+
+    /// The open workspace, for a request to name from start to end: another may be opened while
+    /// it's out ([`Core::still_open`]).
+    pub(crate) fn open_workspace(&self) -> Result<WorkspaceId, String> {
         self.inner
             .core
             .lock()
-            .map(|c| c.workspace_id().to_string())
+            .map(|c| c.workspace_id())
             .map_err(|_| "the core crashed".to_owned())
     }
 
@@ -618,7 +640,7 @@ impl Supervisor {
     /// Undoes an agent's call on the server; the change comes back here by sync. In an
     /// end-to-end encrypted workspace the server can't: this device undoes it, and says so.
     pub async fn undo_server_agent_call(&self, id: &str) -> Result<(), String> {
-        let ws = self.workspace()?;
+        let ws = self.open_workspace()?;
         let done: Result<serde_json::Value, _> = self
             .call(
                 "POST",
@@ -643,8 +665,10 @@ impl Supervisor {
                     .ok_or_else(|| "that agent call isn't listed any more".to_owned())?;
                 {
                     let mut core = lock(&self.inner.core).map_err(|e| e.to_string())?;
+                    core.still_open(ws).map_err(|e| e.message)?;
                     core.undo_sealed_agent_call(
-                        item["tool"].as_str().unwrap_or_default().to_owned(),
+                        id,
+                        item["sealedSummary"].as_str(),
                         &item["effects"].to_string(),
                     )
                     .map_err(|e| e.message)?;
@@ -836,8 +860,16 @@ async fn access(inner: &Inner, stale: Option<&str>) -> Result<(Url, String), Tok
     let mut wait = PROOF_RETRY;
     let (code, description) = loop {
         match refresh(inner, &server, &refresh_token).await {
-            Ok(a) => {
+            // Signed out, or in again, while the server answered: that stands.
+            Ok(None) => return Err(TokenError::SignedOut),
+            Ok(Some((a, kept))) => {
                 let token = a.token.clone();
+                let Ok(core) = inner.core.lock() else {
+                    return Err(TokenError::Network("the core crashed".to_owned()));
+                };
+                if !core.store.is_signed_in_with(&kept).unwrap_or(false) {
+                    return Err(TokenError::SignedOut);
+                }
                 if let Ok(mut current) = inner.current.lock() {
                     *current = Some(Session {
                         server: server.clone(),
@@ -881,6 +913,14 @@ async fn access(inner: &Inner, stale: Option<&str>) -> Result<(Url, String), Tok
         )));
     }
     if let Ok(mut core) = inner.core.lock() {
+        // The sign-in that's gone may not be the one this device has by now.
+        if !core
+            .store
+            .is_signed_in_with(&refresh_token)
+            .unwrap_or(false)
+        {
+            return Err(TokenError::SignedOut);
+        }
         let _ = core.store.sign_out();
     }
     if let Ok(mut current) = inner.current.lock() {
@@ -1016,6 +1056,12 @@ async fn attempt(inner: &Arc<Inner>, backoff: &mut Duration) -> Next {
         }
     };
 
+    if join.is_none() {
+        let supervisor = Supervisor {
+            inner: Arc::clone(inner),
+        };
+        tokio::spawn(async move { supervisor.keep_server_ai_off().await });
+    }
     set_status(inner, status(SyncPhase::Connecting, None));
     let online = {
         let inner = Arc::clone(inner);
@@ -1175,7 +1221,13 @@ fn failed(inner: &Inner, server: Option<&str>, email: Option<String>, message: &
     Next::Wait(FAILED_RETRY)
 }
 
-async fn refresh(inner: &Inner, server: &Url, refresh_token: &str) -> Result<Access, HttpError> {
+/// Spends `refresh_token`: the access token it gives, and the refresh token kept in its place.
+/// `None` if this device has signed out or in again meanwhile.
+async fn refresh(
+    inner: &Inner,
+    server: &Url,
+    refresh_token: &str,
+) -> Result<Option<(Access, String)>, HttpError> {
     let endpoint = auth::token_endpoint(server).map_err(|e| HttpError::Network(e.to_string()))?;
     let form = auth::refresh_form(refresh_token);
     let key = Arc::clone(&inner.key);
@@ -1194,14 +1246,19 @@ async fn refresh(inner: &Inner, server: &Url, refresh_token: &str) -> Result<Acc
     .await?;
     // Saved before use: the old one is spent. (The server takes the old one again for a short
     // while, in case this write is lost to a crash.)
-    inner
+    let kept = inner
         .core
         .lock()
         .map_err(|_| HttpError::Network("the core crashed".to_owned()))?
         .store
-        .set_refresh_token(&tokens.refresh_token)
+        .replace_refresh_token(refresh_token, &tokens.refresh_token)
         .map_err(|e| HttpError::Network(format!("can't save the new token: {e}")))?;
-    Ok(Access::new(tokens.access_token, tokens.expires_in))
+    Ok(kept.then(|| {
+        (
+            Access::new(tokens.access_token, tokens.expires_in),
+            tokens.refresh_token,
+        )
+    }))
 }
 
 enum JoinProblem {
@@ -1223,6 +1280,7 @@ async fn workspace_to_join(
     server: &Url,
     access_token: &str,
 ) -> Result<Option<WorkspaceId>, JoinProblem> {
+    let before = inner.core.lock().map_or(0, |c| c.back_to_standard);
     let list: Vec<WorkspaceInfo> = get_json(server, "api/v1/workspaces", access_token, &inner.key)
         .await
         .map_err(|e| match e {
@@ -1251,7 +1309,7 @@ async fn workspace_to_join(
                 .core
                 .lock()
                 .map_err(|_| JoinProblem::Network("the core crashed".to_owned()))?;
-            core.lose_workspace(&s.state)
+            core.lose_workspace(mine, &s.state)
                 .map_err(|e| JoinProblem::Network(e.to_string()))?;
         }
     }
@@ -1312,9 +1370,13 @@ async fn workspace_to_join(
         .map(|w| (w.id.to_string(), w.name.clone(), w.role.clone()))
         .collect();
     let _ = core.set_account_workspaces(&named);
-    for w in list.iter().filter(|w| w.encrypted) {
-        let _ = core.mark_workspace_encrypted(w.id);
-        let _ = core.set_workspace_server_ai(w.id, w.server_ai);
+    // Encryption was turned off here while the server answered: that it was on is old news.
+    let old_news = core.back_to_standard != before;
+    for w in list.iter().filter(|w| !(w.encrypted && old_news)) {
+        let _ = core.workspace_listed(w.id, w.encrypted);
+        if w.encrypted {
+            let _ = core.set_workspace_server_ai(w.id, w.server_ai);
+        }
     }
     match core.workspace_to_join(&ids) {
         Ok(crate::sync::Join::Own) => Ok(None),

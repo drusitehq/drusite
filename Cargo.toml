@@ -4,7 +4,7 @@ members = ["crates/*", "xtask"]
 default-members = ["crates/*"]
 
 [workspace.package]
-version = "0.13.1"
+version = "0.14.0"
 edition = "2024"
 rust-version = "1.100"
 license = "AGPL-3.0-or-later"
@@ -109,6 +109,7 @@ fastrand = "2.5.0"
 regex = { version = "1.13.2", default-features = false }
 miniz_oxide = { version = "0.9.1", default-features = false, features = ["with-alloc"] }
 getrandom = "0.4.3"
+rustix = { version = "1.1.6", features = ["fs"] }
 libc = "0.2.191"
 loro = "1.19.1"
 proptest = "1.12.0"

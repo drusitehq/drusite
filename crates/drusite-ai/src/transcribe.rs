@@ -293,7 +293,7 @@ impl Provider {
             let sent = self.send(request).await;
             match sent {
                 Ok(response) => {
-                    let text = response.text().await.map_err(|e| AiError::network(&e))?;
+                    let text = crate::provider::body(response).await?;
                     return match serde_json::from_str::<Value>(&text) {
                         Ok(v) => Ok(openai_transcript(&v)),
                         // Some servers answer `json` with the bare text.
@@ -343,7 +343,8 @@ impl Provider {
             .json(&body)
             .timeout(TRANSCRIBE_TIMEOUT);
         let response = self.send(request).await?;
-        let v: Value = response.json().await.map_err(|e| AiError::network(&e))?;
+        let v: Value = serde_json::from_str(&crate::provider::body(response).await?)
+            .map_err(|_| AiError::Malformed("the transcript isn't JSON".to_owned()))?;
         let text: String = v["candidates"][0]["content"]["parts"]
             .as_array()
             .map(|parts| parts.iter().filter_map(|p| p["text"].as_str()).collect())

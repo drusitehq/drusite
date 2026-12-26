@@ -40,6 +40,7 @@ pub const CONSENT_PATH: &str = "/oauth/consent";
 
 const AUTHORIZE_KIND: &str = "authorize";
 const CONSENT_KIND: &str = "consent";
+const ONWARD_KIND: &str = "onward";
 /// How long the person has to answer the consent page.
 const CONSENT_TTL: Duration = Duration::minutes(15);
 /// How long the browser has to sign in.
@@ -120,6 +121,9 @@ struct ConsentRequest {
     request: AuthRequest,
     user: drusite_model::UserId,
     method: Method,
+    /// The account's epoch: signing out everywhere takes the request back.
+    #[serde(default)]
+    epoch: i64,
 }
 
 /// An error shown in the browser, for a request so wrong it can't be sent back to the client.
@@ -297,6 +301,11 @@ pub async fn resume(
         let Some(browser) = session::current(&state, &headers).await? else {
             return Ok(see_other(&format!("/login?request={}", q.request)));
         };
+        match session::take_challenge::<Onward>(&state, q.request, ONWARD_KIND, None).await {
+            Ok(onward) => return Ok(see_other(&onward.path)),
+            Err(AuthError::BadRequest("expired", _)) => {}
+            Err(e) => return Err(e),
+        }
         let request: AuthRequest =
             session::take_challenge(&state, q.request, AUTHORIZE_KIND, None).await?;
         signed_in(&state, request, browser).await
@@ -311,9 +320,31 @@ pub async fn resume(
     }
 }
 
+/// A page of this server's own that needs the browser signed in first.
+#[derive(Debug, Serialize, Deserialize)]
+struct Onward {
+    path: String,
+    /// What the sign-in page says it continues to.
+    name: String,
+}
+
+/// The sign-in page's address, for a browser to come back to `path` (one of this server's own)
+/// from.
+pub async fn sign_in_then(state: &AppState, path: &str, name: &str) -> AuthResult<String> {
+    let onward = Onward {
+        path: path.to_owned(),
+        name: name.to_owned(),
+    };
+    let id = session::put_challenge(state, ONWARD_KIND, &onward, None, AUTHORIZE_TTL).await?;
+    Ok(format!("/login?request={id}"))
+}
+
 /// Checks that an authorization request is waiting, for the sign-in page to show which app
 /// is asking.
 pub async fn request_info(state: &AppState, id: Uuid) -> AuthResult<String> {
+    if let Ok(onward) = session::peek_challenge::<Onward>(state, id, ONWARD_KIND).await {
+        return Ok(onward.name);
+    }
     let request: AuthRequest = session::peek_challenge(state, id, AUTHORIZE_KIND).await?;
     Ok(if request.client_name.is_empty() {
         clients::find(&request.client_id).map_or_else(|| "an app".to_owned(), |c| c.name)
@@ -338,6 +369,7 @@ async fn signed_in(
         request,
         user: browser.user,
         method: browser.method,
+        epoch: browser.epoch,
     };
     let id = session::put_challenge(state, CONSENT_KIND, &consent, None, CONSENT_TTL).await?;
     Ok(see_other(&format!("{CONSENT_PATH}?request={id}")))
@@ -352,6 +384,8 @@ async fn issue_code(
     let code = secret::generate(Kind::Code)?;
     let hash = secret::hash(Kind::Code, &code)
         .ok_or_else(|| AuthError::internal(anyhow::anyhow!("a new code didn't hash")))?;
+    let mut tx = state.db().pool().begin().await?;
+    super::users::hold(&mut tx, browser.user, browser.epoch).await?;
     sqlx::query(
         "INSERT INTO oauth_codes (code_hash, user_id, client_id, redirect_uri, code_challenge,
              scope, dpop_jkt, auth_method, expires_at, resource, access, client_name)
@@ -369,8 +403,9 @@ async fn issue_code(
     .bind(&request.resource)
     .bind(access.map(serde_json::to_value).transpose()?)
     .bind(&request.client_name)
-    .execute(state.db().pool())
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
     let mut url = Url::parse(&request.redirect_uri).map_err(AuthError::internal)?;
     {
         let mut q = url.query_pairs_mut();
@@ -609,6 +644,21 @@ async fn redeem(
     let hash = secret::hash(Kind::Code, code).ok_or_else(OAuthError::invalid_grant)?;
 
     let mut tx = state.db().pool().begin().await?;
+    // The account first, held until the grant is made: signing out everywhere waits for this and
+    // then ends the grant too, or has already deleted the code by the time it's read below.
+    let owner: Option<Uuid> =
+        sqlx::query_scalar("SELECT user_id FROM oauth_codes WHERE code_hash = $1")
+            .bind(hash.as_slice())
+            .fetch_optional(&mut *tx)
+            .await?;
+    let enabled: Option<i32> =
+        sqlx::query_scalar("SELECT 1 FROM users WHERE id = $1 AND disabled_at IS NULL FOR SHARE")
+            .bind(owner)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if enabled.is_none() {
+        return Err(OAuthError::invalid_grant());
+    }
     type CodeRow = (
         uuid::Uuid,
         String,
@@ -775,7 +825,8 @@ async fn consent_for(
     } else {
         session::peek_challenge(state, id, CONSENT_KIND).await?
     };
-    Ok((consent.user == browser.user).then_some((consent, browser)))
+    let theirs = consent.user == browser.user && consent.epoch == browser.epoch;
+    Ok(theirs.then_some((consent, browser)))
 }
 
 /// `GET /oauth/consent`: what an agent asks for, and the person's choices.

@@ -1,3 +1,37 @@
+## 0.14.0
+
+**Security fixes, in the server and every app. Update both: the server first, then your devices.**
+
+- **Encrypted workspaces:** your devices no longer take the server's word for what's sealed, with
+  which key, or that encryption was turned off. An owner's device has to show it.
+  [Encryption](https://docs.drusite.dev/using/encryption.html).
+- **Safety codes are new,** and cover all of a person's keys. Compare them again, both with 0.14 or
+  later: they don't match older apps' codes, and nobody shows as verified until you do.
+- **Access:** publishing, moving, sharing and inviting check every page they touch. Moving a page to
+  Private ends the invitations to it that nobody used.
+- **Signing in:** the first magic link opened for an address nobody has proven also ends the sign-ins the
+  account had before. An invite link limited to email domains needs a verified address.
+- **Android:** other apps can't act as a reminder from Drusite any more.
+- **Limits:** a formula can be 64 KB long and 200 levels deep, and one that would never end shows an
+  error in its cells.
+- **Fixed: turning encryption off never finished** in a workspace where two people had written in the
+  same page.
+- **Fixed: why encryption couldn't be turned on** showed on the page behind Settings, where nobody saw it.
+
+**Upgrading:** back up first. Update the server (`ghcr.io/drusitehq/drusite-server:0.14.0`, or
+`0.14`, `0` or `latest`), which applies four database migrations when it starts, then every device.
+An older app can't open the notes on a device once 0.14 has. Then check these:
+
+- **Calendars and people's own AI providers at a private address** are now refused every time unless the
+  config allows them, also where a public name leads to one (split DNS). Allow them with `reach = "any"`,
+  under [`[calendars]`](https://docs.drusite.dev/reference/config.html#calendars-reach) or
+  [`[ai.accounts]`](https://docs.drusite.dev/reference/config.html#ai-accounts-reach).
+- **A device says an encrypted workspace isn't encrypted on your server, and stops syncing it:** if you
+  turned encryption off before 0.14, remove the workspace from that device and open it again.
+- **SCIM:** an account your provider deactivated loses the roles its groups gave it.
+- **The Markdown folder** no longer follows symbolic links inside it.
+- **Android:** reminders set by an older version only open the app.
+
 ## 0.13.1
 
 **Fixed: a search field squeezed to half its height over a long list.**

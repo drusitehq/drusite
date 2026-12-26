@@ -76,6 +76,10 @@ security-framework.workspace = true
 [target.'cfg(not(target_vendor = "apple"))'.dependencies]
 rusqlite = { workspace = true, optional = true, features = ["bundled-sqlcipher-vendored-openssl"] }
 
+# Opening files from the folder they're in, for folders others can write to.
+[target.'cfg(unix)'.dependencies]
+rustix.workspace = true
+
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 tantivy = { workspace = true, optional = true }
 

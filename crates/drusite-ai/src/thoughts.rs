@@ -9,6 +9,8 @@
 #[derive(Debug, Default)]
 pub struct Thoughts {
     pending: String,
+    /// How much of the start of `pending` is known to be whitespace, before the answer starts.
+    blank: usize,
     state: ThoughtState,
 }
 
@@ -31,13 +33,13 @@ impl Thoughts {
         loop {
             match self.state {
                 ThoughtState::Start => {
-                    let trimmed = self.pending.trim_start();
+                    let trimmed = self.pending[self.blank..].trim_start();
+                    self.blank = self.pending.len() - trimmed.len();
                     if trimmed.is_empty() || (OPEN.starts_with(trimmed) && trimmed != OPEN) {
                         return String::new(); // could still become <think>
                     }
                     if trimmed.starts_with(OPEN) {
-                        let at = self.pending.find(OPEN).unwrap_or(0);
-                        self.pending.drain(..at + OPEN.len());
+                        self.pending.drain(..self.blank + OPEN.len());
                         self.state = ThoughtState::Thinking;
                     } else {
                         self.state = ThoughtState::Answer;
@@ -90,6 +92,20 @@ mod tests {
         let mut out: String = chunks.iter().map(|c| t.push(c)).collect();
         out.push_str(&t.finish());
         out
+    }
+
+    #[test]
+    fn blank_beginnings_are_kept_and_read_once() {
+        assert_eq!(run(&[" ", "\n", " ", "Yes"]), " \n Yes");
+        assert_eq!(run(&[" ", "\n", " <th", "ink>x</think>", "Yes"]), "Yes");
+        let mut t = Thoughts::default();
+        let start = std::time::Instant::now();
+        // Looked through from the start for each, these take hours.
+        for _ in 0..2_000_000 {
+            assert_eq!(t.push(" "), "");
+        }
+        assert!(start.elapsed().as_secs() < 30);
+        assert_eq!(t.push("ok").len(), 2_000_002);
     }
 
     #[test]

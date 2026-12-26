@@ -160,7 +160,9 @@ pub struct NamedVersion {
     pub at: i64,
 }
 
-/// The root map that holds named versions, by `<page>/<version key>`.
+/// The root map that holds named versions, by `<page>/<version key>`, in the document that lists
+/// the page: a private page's names are only for who has the page. (Up to 0.13.1 they were all in
+/// the workspace document, and are still read there.)
 const NAMED: &str = "named";
 
 /// A setting's value, as the workspace document stores it.
@@ -349,7 +351,11 @@ impl Workspace {
         let mut slots = HashMap::new();
         self.twins.clear();
         self.stand_ins.clear();
-        for slot in 0..=self.trees.len() {
+        // Restricted trees first: a page listed in one is that tree's, whatever the workspace's own
+        // tree says. Anyone who may edit the workspace can list any page there, and what's written
+        // about the page (its title, its properties) goes in the entry that counts. Only the tree's
+        // people can take it out of the tree, as moving it to the workspace does.
+        for slot in (1..=self.trees.len()).chain([0]) {
             let tree = self.tree_at(slot);
             for n in tree.nodes() {
                 if tree.is_node_deleted(&n).unwrap_or(true) {
@@ -365,9 +371,8 @@ impl Workspace {
                     }
                     continue;
                 };
-                // A page listed twice (moved between trees on two devices at once) shows once,
-                // in the workspace's own tree first. Twice in one tree is the same page made on
-                // two devices at once: see `twins`.
+                // A page listed in two trees (moved on two devices at once, say) shows once. Twice in
+                // one tree is the same page made on two devices at once: see `twins`.
                 if let Some(at) = slots.get(&id) {
                     if *at == slot
                         && let Some(first) = nodes.get_mut(&id)
@@ -1364,6 +1369,24 @@ impl Workspace {
         }
     }
 
+    /// Every page a restricted tree lists, and which trees do. A page can be in one and in the
+    /// workspace's own tree too (moved on two devices at once, or listed there by someone else),
+    /// and [`Self::tree_of`] then answers only where it shows.
+    pub fn restricted_pages(&self) -> HashMap<PageId, HashSet<WorkspaceId>> {
+        let mut out: HashMap<PageId, HashSet<WorkspaceId>> = HashMap::new();
+        for (i, t) in self.trees.iter().enumerate() {
+            let tree = self.tree_at(i + 1);
+            for n in tree.nodes() {
+                if !tree.is_node_deleted(&n).unwrap_or(true)
+                    && let Some(id) = self.page_of(i + 1, n)
+                {
+                    out.entry(id).or_default().insert(t.id);
+                }
+            }
+        }
+        out
+    }
+
     fn tree_slot(&self, tree: WorkspaceId) -> Result<usize> {
         self.trees
             .iter()
@@ -1390,21 +1413,36 @@ impl Workspace {
 
     /// Attaches a restricted tree from its saved parts (a snapshot and updates). Attaching one
     /// already here imports the parts into it.
-    pub fn attach_tree(&mut self, parts: &[&[u8]]) -> Result<WorkspaceId> {
-        let loaded = Self::load_all(parts)?;
-        if let Some(t) = self.trees.iter().find(|t| t.id == loaded.id) {
-            for part in parts {
-                crate::guard::import_checked(&t.doc, part)?;
-            }
-        } else {
-            self.trees.push(Tree {
-                id: loaded.id,
-                doc: loaded.doc,
-            });
+    ///
+    /// `id` is the tree they were sent or stored as. The ID they hold themselves is only what
+    /// someone who can edit the tree wrote: parts of another tree are refused rather than merged
+    /// into that one, and an update that would make this tree out to be another is left out.
+    pub fn attach_tree(&mut self, id: WorkspaceId, parts: &[&[u8]]) -> Result<()> {
+        if self.trees.iter().any(|t| t.id == id) {
+            return parts.iter().try_for_each(|p| self.tree_import(id, p));
         }
-        let id = loaded.id;
+        // The first part is the whole tree as it once was, and the others are what changed since.
+        let whole = parts.first().and_then(|first| Self::load(first).ok());
+        let mut loaded = match whole {
+            Some(whole) => whole,
+            None => Self::load_all(parts)?,
+        };
+        if loaded.id != id {
+            return Err(Error::WrongDocument);
+        }
+        for part in parts {
+            let doc = &mut loaded.doc;
+            let imported = loaded.guard.run(|| crate::guard::import_or_undo(doc, part));
+            if !matches!(imported, Err(Error::WrongDocument)) {
+                imported?;
+            }
+        }
+        self.trees.push(Tree {
+            id,
+            doc: loaded.doc,
+        });
         self.reindex();
-        Ok(id)
+        Ok(())
     }
 
     /// Detaches a restricted tree (this person can't reach it any more). Returns the pages it
@@ -1424,12 +1462,16 @@ impl Workspace {
         gone
     }
 
+    /// Imports changes into a restricted tree here. Changes that belong to another document, or
+    /// that make this one out to be another, are refused and leave nothing behind: kept, they
+    /// would be taken for known the next time they came, and saved.
     pub fn tree_import(&mut self, tree: WorkspaceId, bytes: &[u8]) -> Result<()> {
         let slot = self.tree_slot(tree)?;
         let before = self.doc_at(slot).oplog_vv();
-        self.guard
-            .run(|| crate::guard::import_checked(self.doc_at(slot), bytes))?;
+        let doc = &mut self.trees[slot - 1].doc;
+        let imported = self.guard.run(|| crate::guard::import_or_undo(doc, bytes));
         self.reindex();
+        imported?;
         self.note_renames(slot, &before)
     }
 
@@ -1558,26 +1600,60 @@ impl Workspace {
             self.carry_tags(from, to, &moved)?;
             self.carry_options(from, to, &moved)?;
             self.commit_all();
+            self.carry_names(from, to, &moved)?;
+            self.commit_all();
             Ok(())
         })?;
         Ok(moved)
+    }
+
+    /// The names given to versions of page `id` in the document at `slot`, as kept: by version key.
+    fn named_in(&self, slot: usize, id: PageId) -> Vec<(String, String)> {
+        let prefix = format!("{id}/");
+        let mut out = Vec::new();
+        self.doc_at(slot).get_map(NAMED).for_each(|key, value| {
+            if let Some(vid) = key.strip_prefix(&prefix)
+                && let ValueOrContainer::Value(LoroValue::String(json)) = value
+            {
+                out.push((vid.to_owned(), json.to_string()));
+            }
+        });
+        out
+    }
+
+    /// Moves the names of `pages`' versions along with them, out of the document they were in.
+    fn carry_names(&self, from: usize, to: usize, pages: &[PageId]) -> Result<()> {
+        let (source, dest) = (
+            self.doc_at(from).get_map(NAMED),
+            self.doc_at(to).get_map(NAMED),
+        );
+        for id in pages {
+            for (vid, json) in self.named_in(from, *id) {
+                let key = format!("{id}/{vid}");
+                dest.insert(&key, json)?;
+                source.delete(&key)?;
+            }
+        }
+        Ok(())
     }
 
     /// The versions of page `id` someone named, newest first. They're kept in a map of their
     /// own, not in the page's entry, so naming a version isn't a change to the page.
     pub fn named_versions(&self, id: PageId) -> Result<Vec<NamedVersion>> {
         self.guard.run(|| {
-            let prefix = format!("{id}/");
-            let mut out = Vec::new();
-            self.doc.get_map(NAMED).for_each(|key, value| {
-                if let Some(vid) = key.strip_prefix(&prefix)
-                    && let ValueOrContainer::Value(LoroValue::String(json)) = value
-                    && let Ok(mut v) = serde_json::from_str::<NamedVersion>(&json)
-                {
-                    vid.clone_into(&mut v.id);
-                    out.push(v);
-                }
-            });
+            let slot = self.slots.get(&id).copied().unwrap_or(0);
+            let mut kept: HashMap<String, String> = self.named_in(0, id).into_iter().collect();
+            if slot != 0 {
+                kept.extend(self.named_in(slot, id));
+            }
+            let mut out: Vec<NamedVersion> = kept
+                .into_iter()
+                .filter_map(|(vid, json)| {
+                    let mut v = serde_json::from_str::<NamedVersion>(&json).ok()?;
+                    v.id = vid;
+                    Some(v)
+                })
+                .collect();
             out.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| b.id.cmp(&a.id)));
             Ok(out)
         })
@@ -1593,10 +1669,15 @@ impl Workspace {
         if vid.is_empty() || vid.chars().any(|c| c.is_control() || c == '/') {
             return Err(Error::Invalid("not a version id".into()));
         }
-        self.node(id)?;
+        let slot = self.slot(id)?;
         self.guard.run(|| {
-            let map = self.doc.get_map(NAMED);
+            let map = self.doc_at(slot).get_map(NAMED);
             let key = format!("{id}/{vid}");
+            // One from before, where everyone in the workspace has it.
+            let everyones = self.doc.get_map(NAMED);
+            if slot != 0 && everyones.get(&key).is_some() {
+                everyones.delete(&key)?;
+            }
             match named {
                 Some(v) => map.insert(
                     &key,

@@ -13,7 +13,8 @@
 //!   change the server writes the share state into the workspace document as the person who
 //!   changed it, so every device shows it; that copy is only for showing.
 //! - **Who may publish** is Cedar's `publish_document` (editors and owners; an agent only when
-//!   its person allowed it). Reading the share state needs only membership.
+//!   its person allowed it), for a page they can edit. Someone who can read a page sees how it's
+//!   shared; to anyone else it isn't.
 //! - **Options**, each off by default: subpages as a small site, search engines, an expiry
 //!   date, and a password (argon2id, a rate-limited form, a signed cookie, never in the URL).
 //!
@@ -26,6 +27,8 @@ mod highlight;
 pub mod public;
 pub mod render;
 pub mod tls;
+
+use std::collections::{HashMap, HashSet};
 
 use axum::Json;
 use axum::Router;
@@ -43,6 +46,7 @@ use uuid::Uuid;
 use crate::app::AppState;
 use crate::auth::{AuthError, Authenticated};
 use crate::policy::{Action, AgentRights, Principal, Resource};
+use crate::storage::Apart;
 use crate::sync::store;
 
 pub use public::{PublicState, public_router};
@@ -179,16 +183,77 @@ struct Row {
     published_at: OffsetDateTime,
 }
 
-async fn row(conn: &mut PgConnection, page: Uuid) -> Result<Option<Row>, AuthError> {
+async fn row(conn: &mut PgConnection, ws: Uuid, page: Uuid) -> Result<Option<Row>, AuthError> {
     Ok(sqlx::query_as(
         "SELECT token, include_subpages, allow_indexing, expires_at,
                 password_phc IS NOT NULL AS has_password, published_at
-         FROM published_pages WHERE page_id = $1",
+         FROM published_pages WHERE page_id = $1 AND workspace_id = $2",
     )
     .bind(page)
+    .bind(ws)
     .fetch_optional(&mut *conn)
     .await?)
 }
+
+/// What the asker can do with a page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reach {
+    Edit,
+    Read,
+    /// It's there, but not for them.
+    Hidden,
+    /// It isn't in the workspace: never synced, or deleted for good.
+    Missing,
+}
+
+/// The asker's reach of `page` in `ws`, as row-level security has it for the page's document.
+async fn reach(
+    state: &AppState,
+    conn: &mut PgConnection,
+    ws: Uuid,
+    page: Uuid,
+) -> Result<Reach, AuthError> {
+    let mine: Option<bool> = sqlx::query_scalar(
+        "SELECT drusite_doc_writable(id, workspace_id) FROM documents
+         WHERE id = $1 AND workspace_id = $2 AND kind = 'page'",
+    )
+    .bind(page)
+    .bind(ws)
+    .fetch_optional(&mut *conn)
+    .await?;
+    if let Some(edits) = mine {
+        return Ok(if edits { Reach::Edit } else { Reach::Read });
+    }
+    let mut tx = state.db().as_system().await?;
+    let there: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM documents WHERE id = $1)")
+        .bind(page)
+        .fetch_one(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(if there { Reach::Hidden } else { Reach::Missing })
+}
+
+/// Whether nobody can reach `page` any more: it's in a restricted tree, and everyone who had that
+/// has left. Its owners can still take it off the web.
+async fn left_behind(state: &AppState, ws: Uuid, page: Uuid) -> Result<bool, AuthError> {
+    let mut tx = state.db().as_system().await?;
+    let left: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM documents d
+                        WHERE d.id = $1 AND d.workspace_id = $2 AND d.tree_id IS NOT NULL
+                          AND NOT EXISTS (SELECT 1 FROM page_access a WHERE a.tree_id = d.tree_id))",
+    )
+    .bind(page)
+    .bind(ws)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(left)
+}
+
+const ONLY_ITS_EDITORS: AuthError = AuthError::Forbidden(
+    "forbidden",
+    "only people who can edit this page can publish it",
+);
 
 fn may_publish(
     state: &AppState,
@@ -248,7 +313,7 @@ async fn state_of(
         published_at: None,
         public_base: base.to_string(),
     };
-    if let Some(r) = row(conn, page).await? {
+    if let Some(r) = row(conn, ws, page).await? {
         let plain: Option<String> =
             sqlx::query_scalar("SELECT token_plain FROM published_pages WHERE page_id = $1")
                 .bind(page)
@@ -290,7 +355,7 @@ async fn member(conn: &mut PgConnection, ws: Uuid) -> Result<crate::policy::Role
         .ok_or(AuthError::NotFound)
 }
 
-/// How a page is shared, for any member of its workspace.
+/// How a page is shared, for a member of its workspace who can read it. For anyone else it isn't.
 pub async fn status(
     state: &AppState,
     actor: Actor,
@@ -299,40 +364,36 @@ pub async fn status(
 ) -> Result<ShareState, AuthError> {
     let mut tx = state.db().as_user(actor.user).await?;
     let role = member(&mut tx, ws).await?;
-    let exists: Option<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM documents WHERE id = $1 AND workspace_id = $2 AND kind = 'page'",
-    )
-    .bind(page)
-    .bind(ws)
-    .fetch_optional(&mut *tx)
-    .await?;
-    let can = exists.is_some() && may_publish(state, actor, Some(role), ws, page);
+    let can = reach(state, &mut tx, ws, page).await? == Reach::Edit
+        && may_publish(state, actor, Some(role), ws, page);
     let out = state_of(state, &mut tx, ws, page, can).await?;
     tx.commit().await?;
     Ok(out)
 }
 
-/// Every published page in a workspace, for any member.
+/// The published pages in a workspace that a member can read.
 pub async fn list(state: &AppState, actor: Actor, ws: Uuid) -> Result<Vec<ShareState>, AuthError> {
     let mut tx = state.db().as_user(actor.user).await?;
     let role = member(&mut tx, ws).await?;
-    let pages: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT page_id FROM published_pages WHERE workspace_id = $1 ORDER BY published_at",
+    let pages: Vec<(Uuid, bool)> = sqlx::query_as(
+        "SELECT p.page_id, drusite_doc_writable(p.page_id, p.workspace_id) FROM published_pages p
+         JOIN documents d ON d.id = p.page_id AND d.workspace_id = p.workspace_id
+         WHERE p.workspace_id = $1 ORDER BY p.published_at",
     )
     .bind(ws)
     .fetch_all(&mut *tx)
     .await?;
     let mut out = Vec::with_capacity(pages.len());
-    for page in pages {
-        let can = may_publish(state, actor, Some(role), ws, page);
+    for (page, edits) in pages {
+        let can = edits && may_publish(state, actor, Some(role), ws, page);
         out.push(state_of(state, &mut tx, ws, page, can).await?);
     }
     tx.commit().await?;
     Ok(out)
 }
 
-/// The checks every change makes: a member who may publish, a page that has reached the server
-/// and is in the tree, not the trash. Returns the workspace document.
+/// The checks every change makes: a member who may publish, a page they can edit that has reached
+/// the server and is in the tree, not the trash. Returns the workspace document.
 async fn may_change(
     state: &AppState,
     tx: &mut PgConnection,
@@ -357,18 +418,15 @@ async fn may_change(
             },
         ));
     }
-    let exists: Option<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM documents WHERE id = $1 AND workspace_id = $2 AND kind = 'page'",
-    )
-    .bind(page)
-    .bind(ws)
-    .fetch_optional(&mut *tx)
-    .await?;
-    if exists.is_none() {
-        return Err(AuthError::bad(
-            "not_synced",
-            "this page hasn't reached the server yet; try again once it has synced",
-        ));
+    match reach(state, tx, ws, page).await? {
+        Reach::Edit => {}
+        Reach::Read => return Err(ONLY_ITS_EDITORS),
+        Reach::Hidden | Reach::Missing => {
+            return Err(AuthError::bad(
+                "not_synced",
+                "this page hasn't reached the server yet; try again once it has synced",
+            ));
+        }
     }
     // An end-to-end encrypted workspace can't be read here: its device says whether the page is
     // in the trash, in the copy it sends (docs/phase11.md §6).
@@ -442,7 +500,6 @@ fn check_change(change: &ShareChange) -> Result<(), AuthError> {
     Ok(())
 }
 
-/// Publishes a page, or changes how it's published.
 /// How a link's token is kept: sealed with the workspace's key, or readable in an encrypted
 /// workspace, which has none on the server (`token_plain`; the token is the address of a page the
 /// server serves to anyone who has it anyway).
@@ -464,6 +521,7 @@ async fn keep_token(
     Ok((key.encrypt(&token_context(page), token.as_bytes())?, None))
 }
 
+/// Publishes a page, or changes how it's published.
 pub async fn publish(
     state: &AppState,
     actor: Actor,
@@ -479,7 +537,7 @@ pub async fn publish(
     };
     let mut tx = state.db().as_user(actor.user).await?;
     let tree = may_change(state, &mut tx, actor, ws, page).await?;
-    let existing = row(&mut tx, page).await?;
+    let existing = row(&mut tx, ws, page).await?;
     if existing.is_none() {
         let token = new_token()?;
         let (sealed, plain) = keep_token(state, &mut tx, ws, page, &token).await?;
@@ -506,7 +564,7 @@ pub async fn publish(
              secret_version = secret_version + CASE WHEN $6 THEN 1 ELSE 0 END,
              failed_unlocks = CASE WHEN $6 THEN 0 ELSE failed_unlocks END,
              updated_at = now()
-         WHERE page_id = $1",
+         WHERE page_id = $1 AND workspace_id = $8",
     )
     .bind(page)
     .bind(change.include_subpages)
@@ -515,6 +573,7 @@ pub async fn publish(
     .bind(change.expires_at.flatten().and_then(from_millis))
     .bind(phc.is_some())
     .bind(phc.flatten())
+    .bind(ws)
     .execute(&mut *tx)
     .await?;
     let out = state_of(state, &mut tx, ws, page, true).await?;
@@ -541,7 +600,7 @@ pub async fn regenerate(
 ) -> Result<ShareState, AuthError> {
     let mut tx = state.db().as_user(actor.user).await?;
     let tree = may_change(state, &mut tx, actor, ws, page).await?;
-    if row(&mut tx, page).await?.is_none() {
+    if row(&mut tx, ws, page).await?.is_none() {
         return Err(AuthError::bad("not_published", "this page isn't published"));
     }
     let token = new_token()?;
@@ -549,12 +608,13 @@ pub async fn regenerate(
     sqlx::query(
         "UPDATE published_pages SET token_hash = $2, token = $3, token_plain = $4,
              secret_version = secret_version + 1, failed_unlocks = 0, updated_at = now()
-         WHERE page_id = $1",
+         WHERE page_id = $1 AND workspace_id = $5",
     )
     .bind(page)
     .bind(token_hash(&token))
     .bind(sealed)
     .bind(plain)
+    .bind(ws)
     .execute(&mut *tx)
     .await?;
     let out = state_of(state, &mut tx, ws, page, true).await?;
@@ -570,7 +630,8 @@ pub async fn regenerate(
     Ok(out)
 }
 
-/// Takes a page off the web at once. Allowed for a page in the trash too.
+/// Takes a page off the web at once. Allowed for a page in the trash too, and to an owner for one
+/// nobody can reach any more.
 pub async fn unpublish(
     state: &AppState,
     actor: Actor,
@@ -595,13 +656,22 @@ pub async fn unpublish(
             "only the workspace's editors and owners can unpublish pages",
         ));
     }
-    // A copy's readable files (an encrypted workspace's) go with it, unless another published
-    // page shows the same file.
-    let readable: Vec<String> = sqlx::query_scalar(
-        "SELECT f.address FROM published_files f WHERE f.page_id = $1 AND f.workspace_id = $2
-           AND NOT EXISTS (SELECT 1 FROM published_files o
-                           WHERE o.address = f.address AND o.workspace_id = f.workspace_id
-                             AND o.page_id <> f.page_id)",
+    match reach(state, &mut tx, ws, page).await? {
+        // One deleted for good has no link left; the workspace document may still say it does.
+        Reach::Edit | Reach::Missing => {}
+        Reach::Read => return Err(ONLY_ITS_EDITORS),
+        Reach::Hidden => {
+            if role != crate::policy::Role::Owner || !left_behind(state, ws, page).await? {
+                return Err(AuthError::NotFound);
+            }
+            sqlx::query("SELECT set_config('drusite.system', 'on', true)")
+                .execute(&mut *tx)
+                .await?;
+        }
+    }
+    // A copy's readable files (an encrypted workspace's) go with it.
+    let files: Vec<(String, bool)> = sqlx::query_as(
+        "SELECT address, apart FROM published_files WHERE page_id = $1 AND workspace_id = $2",
     )
     .bind(page)
     .bind(ws)
@@ -624,15 +694,21 @@ pub async fn unpublish(
         }
     };
     tx.commit().await?;
-    for address in readable
-        .iter()
-        .filter_map(|a| crate::storage::BlobId::parse(a))
-    {
-        if let Err(e) = state
-            .blobs()
-            .delete(WorkspaceId::from_uuid(ws), &address)
-            .await
-        {
+    for (address, apart) in files {
+        let Some(address) = crate::storage::BlobId::parse(&address) else {
+            continue;
+        };
+        let ws = WorkspaceId::from_uuid(ws);
+        let gone = if apart {
+            state
+                .blobs()
+                .delete_apart(ws, Apart::Published(page), &address)
+                .await
+                .map_err(anyhow::Error::from)
+        } else {
+            crate::attachments::delete_unused(state, ws, &address).await
+        };
+        if let Err(e) = gone {
             tracing::warn!(%ws, %page, error = %e, "a published copy's file wasn't deleted");
         }
     }
@@ -707,7 +783,7 @@ async fn list_shares(
 }
 
 /// An encrypted workspace's published page: whether `auth` may send its copy, which needs the
-/// page published and the right to publish it.
+/// page published, and the right to publish it.
 async fn may_send_copy(
     state: &AppState,
     auth: &Authenticated,
@@ -729,11 +805,46 @@ async fn may_send_copy(
             "only the workspace's editors and owners can publish pages",
         ));
     }
-    if row(&mut tx, page).await?.is_none() {
+    match reach(state, &mut tx, ws, page).await? {
+        Reach::Edit => {}
+        Reach::Read => return Err(ONLY_ITS_EDITORS),
+        Reach::Hidden | Reach::Missing => return Err(AuthError::NotFound),
+    }
+    if row(&mut tx, ws, page).await?.is_none() {
         return Err(AuthError::bad("not_published", "this page isn't published"));
     }
     tx.commit().await?;
     Ok(())
+}
+
+/// Whether a copy's pages are one tree under `root`, as every app sends them: each page once,
+/// each listed once by the page it says it's in, and all of them reached from `root`. A page may
+/// list subpages the copy leaves out: a link without subpages has them too.
+fn is_one_tree(copy: &drusite_model::published::PublishedCopy, root: Uuid) -> bool {
+    let root = PageId::from_uuid(root);
+    let nodes: HashMap<PageId, _> = copy.nodes.iter().map(|n| (n.id, n)).collect();
+    let pages: HashSet<PageId> = copy.pages.iter().map(|p| p.id).collect();
+    if nodes.len() != copy.nodes.len()
+        || pages.len() != copy.pages.len()
+        || !pages.iter().all(|p| nodes.contains_key(p))
+    {
+        return false;
+    }
+    let mut listed = HashSet::from([root]);
+    let mut stack = vec![root];
+    while let Some(id) = stack.pop() {
+        let Some(node) = nodes.get(&id) else {
+            return false;
+        };
+        for child in &node.children {
+            let Some(n) = nodes.get(child) else { continue };
+            if n.parent != Some(id) || !listed.insert(*child) {
+                return false;
+            }
+            stack.push(*child);
+        }
+    }
+    listed.len() == nodes.len()
 }
 
 /// `PUT …/share/copy`: what a published page of an encrypted workspace shows, as its device
@@ -749,6 +860,12 @@ async fn put_copy(
         return Err(AuthError::bad(
             "bad_copy",
             "the copy doesn't have the published page",
+        ));
+    }
+    if !copy.trashed && !is_one_tree(&copy, page) {
+        return Err(AuthError::bad(
+            "bad_copy",
+            "the copy's pages aren't one tree under the published page",
         ));
     }
     let json = serde_json::to_value(&copy).map_err(AuthError::internal)?;
@@ -783,23 +900,39 @@ async fn put_file(
             "the file doesn't match its ID",
         ));
     }
-    let address = state
+    let address = crate::storage::BlobId::parse(&blob)
+        .ok_or_else(|| AuthError::bad("hash_mismatch", "the file doesn't match its ID"))?;
+    // Apart from the workspace's own files, so taking the page down never takes one of those.
+    let kept = Apart::Published(page);
+    state
         .blobs()
-        .put_sealed(WorkspaceId::from_uuid(ws), &body)
+        .put_apart(WorkspaceId::from_uuid(ws), kept, &address, &body)
         .await
         .map_err(AuthError::internal)?;
-    let mut tx = state.db().as_user(auth.user).await?;
-    sqlx::query(
-        "INSERT INTO published_files (page_id, workspace_id, blob, address, size)
-         VALUES ($1, $2, $3, $4, $5) ON CONFLICT (page_id, blob) DO NOTHING",
-    )
-    .bind(page)
-    .bind(ws)
-    .bind(&blob)
-    .bind(address.as_str())
-    .bind(i64::try_from(body.len()).unwrap_or(i64::MAX))
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await?;
+    let stored = async {
+        let mut tx = state.db().as_user(auth.user).await?;
+        sqlx::query(
+            "INSERT INTO published_files (page_id, workspace_id, blob, address, size, apart)
+             VALUES ($1, $2, $3, $4, $5, true) ON CONFLICT (page_id, blob) DO NOTHING",
+        )
+        .bind(page)
+        .bind(ws)
+        .bind(&blob)
+        .bind(address.as_str())
+        .bind(i64::try_from(body.len()).unwrap_or(i64::MAX))
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok::<_, AuthError>(())
+    }
+    .await;
+    if let Err(e) = stored {
+        // Unpublished meanwhile, say: nothing would ever delete it.
+        let _ = state
+            .blobs()
+            .delete_apart(WorkspaceId::from_uuid(ws), kept, &address)
+            .await;
+        return Err(e);
+    }
     Ok(Json(serde_json::json!({ "status": "ok" })))
 }

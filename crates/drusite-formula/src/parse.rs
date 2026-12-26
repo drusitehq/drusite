@@ -6,8 +6,15 @@
 //! `<` `<=` `>` `>=`, `+` `-`, `*` `/` `%`, `^` (right to left, and looser than a sign, so
 //! `-2 ^ 2` is 4), the prefix `-` `+` `not` `!`, then calls and methods (`x.f(y)` is
 //! `f(x, y)`).
+//!
+//! A formula is read, checked, computed and dropped by walking its tree, so how deep the tree
+//! may go is settled here, for all of them: [`MAX_NESTING`] levels, whether they come from
+//! brackets or from a long run of operators.
+
+use std::collections::HashSet;
 
 use crate::Error;
+use crate::budget::{MAX_NESTING, MAX_SOURCE, too_deep};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Expr {
@@ -35,6 +42,35 @@ pub enum Expr {
         then: Box<Expr>,
         other: Box<Expr>,
     },
+}
+
+impl Expr {
+    /// The properties of its own row the formula names, each once.
+    pub fn own_props(&self) -> Vec<&str> {
+        let mut out = Vec::new();
+        let mut seen = HashSet::new();
+        let mut left = vec![self];
+        while let Some(e) = left.pop() {
+            match e {
+                Self::Number(_) | Self::Text(_) | Self::Bool(_) | Self::Name(_) => {}
+                Self::List(items) => left.extend(items),
+                Self::Unary { expr, .. } => left.push(expr),
+                Self::Binary {
+                    left: a, right: b, ..
+                } => left.extend([&**a, &**b]),
+                Self::If { cond, then, other } => left.extend([&**cond, &**then, &**other]),
+                Self::Call { name, args } => {
+                    if let ("prop", [Self::Text(prop)]) = (name.as_str(), args.as_slice())
+                        && seen.insert(prop.as_str())
+                    {
+                        out.push(prop.as_str());
+                    }
+                    left.extend(args);
+                }
+            }
+        }
+        out
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -186,20 +222,49 @@ fn lex(src: &str) -> Result<Vec<(Tok, usize)>, Error> {
 struct Parser {
     toks: Vec<(Tok, usize)>,
     at: usize,
+    /// How many expressions are being read, each inside the one before.
+    nested: u32,
+}
+
+/// An expression, and how many levels its tree has.
+struct Tree {
+    expr: Expr,
+    height: u32,
+}
+
+impl Tree {
+    const fn leaf(expr: Expr) -> Self {
+        Self { expr, height: 1 }
+    }
+
+    /// `expr`, made of trees of which the tallest has `tallest` levels.
+    fn over(tallest: u32, expr: impl FnOnce() -> Expr) -> Result<Self, Error> {
+        if tallest >= MAX_NESTING {
+            return Err(too_deep());
+        }
+        Ok(Self {
+            expr: expr(),
+            height: tallest + 1,
+        })
+    }
 }
 
 /// Reads a formula.
 pub fn parse(src: &str) -> Result<Expr, Error> {
+    if src.len() > MAX_SOURCE {
+        return Err(Error::new("the formula is too long"));
+    }
     let mut p = Parser {
         toks: lex(src)?,
         at: 0,
+        nested: 0,
     };
     if p.peek() == &Tok::End {
         return Err(Error::syntax(0, "the formula is empty"));
     }
     let e = p.ternary()?;
     match p.peek() {
-        Tok::End => Ok(e),
+        Tok::End => Ok(e.expr),
         _ => Err(Error::syntax(p.pos(), "unexpected text after the formula")),
     }
 }
@@ -247,115 +312,87 @@ impl Parser {
         }
     }
 
-    fn ternary(&mut self) -> Result<Expr, Error> {
-        let cond = self.or()?;
-        if self.eat_op("?") {
-            let then = self.ternary()?;
-            self.expect(":")?;
-            let other = self.ternary()?;
-            return Ok(Expr::If {
-                cond: Box::new(cond),
-                then: Box::new(then),
-                other: Box::new(other),
-            });
+    /// Reads what `read` does one level further in: every way the parser comes back to itself
+    /// goes through here.
+    fn deeper(&mut self, read: fn(&mut Self) -> Result<Tree, Error>) -> Result<Tree, Error> {
+        if self.nested >= MAX_NESTING {
+            return Err(too_deep());
         }
-        Ok(cond)
+        self.nested += 1;
+        let out = read(self);
+        self.nested -= 1;
+        out
     }
 
-    fn or(&mut self) -> Result<Expr, Error> {
-        let mut left = self.and()?;
-        while self.eat_op("||") || self.eat_word("or") {
-            let right = self.and()?;
-            left = bin(Binary::Or, left, right);
-        }
-        Ok(left)
+    fn ternary(&mut self) -> Result<Tree, Error> {
+        self.deeper(Self::ternary_here)
     }
 
-    fn and(&mut self) -> Result<Expr, Error> {
-        let mut left = self.equality()?;
-        while self.eat_op("&&") || self.eat_word("and") {
-            let right = self.equality()?;
-            left = bin(Binary::And, left, right);
+    fn ternary_here(&mut self) -> Result<Tree, Error> {
+        let cond = self.binary(0)?;
+        if !self.eat_op("?") {
+            return Ok(cond);
         }
-        Ok(left)
+        let then = self.ternary()?;
+        self.expect(":")?;
+        let other = self.ternary()?;
+        let tallest = cond.height.max(then.height).max(other.height);
+        Tree::over(tallest, || Expr::If {
+            cond: Box::new(cond.expr),
+            then: Box::new(then.expr),
+            other: Box::new(other.expr),
+        })
     }
 
-    fn equality(&mut self) -> Result<Expr, Error> {
-        let mut left = self.comparison()?;
-        loop {
-            let op = if self.eat_op("==") || self.eat_op("=") {
-                Binary::Eq
-            } else if self.eat_op("!=") || self.eat_op("≠") {
-                Binary::Ne
-            } else {
-                return Ok(left);
-            };
-            let right = self.comparison()?;
-            left = bin(op, left, right);
-        }
+    /// The operator that comes next, of those read left to right, and how tightly it binds.
+    fn operator(&self) -> Option<(Binary, u8)> {
+        Some(match self.peek() {
+            Tok::Ident(w) if w == "or" => (Binary::Or, 0),
+            Tok::Ident(w) if w == "and" => (Binary::And, 1),
+            Tok::Op(op) => match *op {
+                "||" => (Binary::Or, 0),
+                "&&" => (Binary::And, 1),
+                "==" | "=" => (Binary::Eq, 2),
+                "!=" | "≠" => (Binary::Ne, 2),
+                "<=" => (Binary::Le, 3),
+                ">=" => (Binary::Ge, 3),
+                "<" => (Binary::Lt, 3),
+                ">" => (Binary::Gt, 3),
+                "+" => (Binary::Add, 4),
+                "-" => (Binary::Sub, 4),
+                "*" => (Binary::Mul, 5),
+                "/" => (Binary::Div, 5),
+                "%" => (Binary::Rem, 5),
+                _ => return None,
+            },
+            _ => return None,
+        })
     }
 
-    fn comparison(&mut self) -> Result<Expr, Error> {
-        let mut left = self.additive()?;
-        loop {
-            let op = if self.eat_op("<=") {
-                Binary::Le
-            } else if self.eat_op(">=") {
-                Binary::Ge
-            } else if self.eat_op("<") {
-                Binary::Lt
-            } else if self.eat_op(">") {
-                Binary::Gt
-            } else {
-                return Ok(left);
-            };
-            let right = self.additive()?;
-            left = bin(op, left, right);
-        }
-    }
-
-    fn additive(&mut self) -> Result<Expr, Error> {
-        let mut left = self.multiplicative()?;
-        loop {
-            let op = if self.eat_op("+") {
-                Binary::Add
-            } else if self.eat_op("-") {
-                Binary::Sub
-            } else {
-                return Ok(left);
-            };
-            let right = self.multiplicative()?;
-            left = bin(op, left, right);
-        }
-    }
-
-    fn multiplicative(&mut self) -> Result<Expr, Error> {
+    /// Operands and the operators between them that bind at least as tightly as `least`. It
+    /// comes back to itself only for a tighter operator, so a few times at most.
+    fn binary(&mut self, least: u8) -> Result<Tree, Error> {
         let mut left = self.power()?;
-        loop {
-            let op = if self.eat_op("*") {
-                Binary::Mul
-            } else if self.eat_op("/") {
-                Binary::Div
-            } else if self.eat_op("%") {
-                Binary::Rem
-            } else {
-                return Ok(left);
-            };
-            let right = self.power()?;
-            left = bin(op, left, right);
+        while let Some((op, binds)) = self.operator()
+            && binds >= least
+        {
+            self.bump();
+            let right = self.binary(binds + 1)?;
+            left = bin(op, left, right)?;
         }
+        Ok(left)
     }
 
-    fn power(&mut self) -> Result<Expr, Error> {
+    fn power(&mut self) -> Result<Tree, Error> {
         let base = self.unary()?;
         if self.eat_op("^") {
-            let exp = self.power()?;
-            return Ok(bin(Binary::Pow, base, exp));
+            let exp = self.deeper(Self::power)?;
+            return bin(Binary::Pow, base, exp);
         }
         Ok(base)
     }
 
-    fn unary(&mut self) -> Result<Expr, Error> {
+    fn unary(&mut self) -> Result<Tree, Error> {
         let op = if self.eat_op("-") {
             Unary::Neg
         } else if self.eat_op("+") {
@@ -365,62 +402,72 @@ impl Parser {
         } else {
             return self.postfix();
         };
-        let expr = self.unary()?;
-        Ok(Expr::Unary {
+        let inner = self.deeper(Self::unary)?;
+        Tree::over(inner.height, || Expr::Unary {
             op,
-            expr: Box::new(expr),
+            expr: Box::new(inner.expr),
         })
     }
 
-    fn postfix(&mut self) -> Result<Expr, Error> {
+    fn postfix(&mut self) -> Result<Tree, Error> {
         let mut e = self.primary()?;
         while self.eat_op(".") {
             let at = self.pos();
             let Tok::Ident(name) = self.bump() else {
                 return Err(Error::syntax(at, "expected a function name after ."));
             };
-            let mut args = vec![e];
+            let mut args = vec![e.expr];
+            let mut tallest = e.height;
             if self.eat_op("(") {
-                args.extend(self.args(")")?);
+                let (more, height) = self.args(")")?;
+                args.extend(more);
+                tallest = tallest.max(height);
             }
-            e = Expr::Call { name, args };
+            e = Tree::over(tallest, || Expr::Call { name, args })?;
         }
         Ok(e)
     }
 
-    fn args(&mut self, close: &str) -> Result<Vec<Expr>, Error> {
+    /// Expressions up to `close`, and how many levels the tallest has.
+    fn args(&mut self, close: &str) -> Result<(Vec<Expr>, u32), Error> {
         let mut args = Vec::new();
+        let mut tallest = 0;
         if self.eat_op(close) {
-            return Ok(args);
+            return Ok((args, tallest));
         }
         loop {
-            args.push(self.ternary()?);
+            let arg = self.ternary()?;
+            args.push(arg.expr);
+            tallest = tallest.max(arg.height);
             if self.eat_op(close) {
-                return Ok(args);
+                return Ok((args, tallest));
             }
             self.expect(",")?;
         }
     }
 
-    fn primary(&mut self) -> Result<Expr, Error> {
+    fn primary(&mut self) -> Result<Tree, Error> {
         let at = self.pos();
         match self.bump() {
-            Tok::Num(n) => Ok(Expr::Number(n)),
-            Tok::Str(s) => Ok(Expr::Text(s)),
+            Tok::Num(n) => Ok(Tree::leaf(Expr::Number(n))),
+            Tok::Str(s) => Ok(Tree::leaf(Expr::Text(s))),
             Tok::Op("(") => {
                 let e = self.ternary()?;
                 self.expect(")")?;
                 Ok(e)
             }
-            Tok::Op("[") => Ok(Expr::List(self.args("]")?)),
+            Tok::Op("[") => {
+                let (items, tallest) = self.args("]")?;
+                Tree::over(tallest, || Expr::List(items))
+            }
             Tok::Ident(w) => match w.as_str() {
-                "true" => Ok(Expr::Bool(true)),
-                "false" => Ok(Expr::Bool(false)),
-                _ if self.eat_op("(") => Ok(Expr::Call {
-                    name: w,
-                    args: self.args(")")?,
-                }),
-                _ => Ok(Expr::Name(w)),
+                "true" => Ok(Tree::leaf(Expr::Bool(true))),
+                "false" => Ok(Tree::leaf(Expr::Bool(false))),
+                _ if self.eat_op("(") => {
+                    let (args, tallest) = self.args(")")?;
+                    Tree::over(tallest, || Expr::Call { name: w, args })
+                }
+                _ => Ok(Tree::leaf(Expr::Name(w))),
             },
             Tok::End => Err(Error::syntax(at, "the formula ends too soon")),
             Tok::Op(op) => Err(Error::syntax(at, format!("unexpected {op}"))),
@@ -428,12 +475,12 @@ impl Parser {
     }
 }
 
-fn bin(op: Binary, left: Expr, right: Expr) -> Expr {
-    Expr::Binary {
+fn bin(op: Binary, left: Tree, right: Tree) -> Result<Tree, Error> {
+    Tree::over(left.height.max(right.height), || Expr::Binary {
         op,
-        left: Box::new(left),
-        right: Box::new(right),
-    }
+        left: Box::new(left.expr),
+        right: Box::new(right.expr),
+    })
 }
 
 #[cfg(test)]
@@ -441,14 +488,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn own_props_are_those_of_the_row_itself() {
+        let e = parse("prop(\"A\") + if([prop(\"B\")].map(prop(\"A\")), -prop(\"C\"), 1)").unwrap();
+        let mut names = e.own_props();
+        names.sort_unstable();
+        assert_eq!(names, ["A", "B", "C"]);
+        // Another page's, and a name worked out, aren't.
+        assert!(parse("current.prop(\"A\")").unwrap().own_props().is_empty());
+    }
+
+    #[test]
     fn precedence() {
         assert_eq!(
             parse("1 + 2 * 3").unwrap(),
-            bin(
-                Binary::Add,
-                Expr::Number(1.0),
-                bin(Binary::Mul, Expr::Number(2.0), Expr::Number(3.0))
-            )
+            Expr::Binary {
+                op: Binary::Add,
+                left: Box::new(Expr::Number(1.0)),
+                right: Box::new(Expr::Binary {
+                    op: Binary::Mul,
+                    left: Box::new(Expr::Number(2.0)),
+                    right: Box::new(Expr::Number(3.0)),
+                }),
+            }
         );
         // A sign binds tighter than ^.
         assert!(matches!(

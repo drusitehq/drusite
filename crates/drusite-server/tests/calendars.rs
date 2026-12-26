@@ -11,6 +11,8 @@ mod common;
 
 use std::sync::{Arc, Mutex};
 
+use common::browser::{Browser, location};
+
 use axum::body::Bytes;
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, Method as HttpMethod, StatusCode, Uri};
@@ -100,6 +102,18 @@ impl App {
         );
         v
     }
+}
+
+/// A browser signed in to `user`'s account.
+async fn signed_in(server: &common::Server, user: UserId) -> Browser {
+    let mut browser = Browser::new(&server.url);
+    let cookie = drusite_server::auth::session::start(&server.state, user, 0, Method::Password)
+        .await
+        .unwrap();
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.insert(reqwest::header::SET_COOKIE, cookie);
+    browser.absorb(&headers);
+    browser
 }
 
 /// What the fake services saw.
@@ -350,9 +364,14 @@ async fn calendars_connect_and_their_events_come_back_merged() {
     let (status, _) = app.api("POST", &poll, None).await;
     assert_eq!(status, 400, "a flow is used once");
 
-    // Google: the browser goes to the sign-in page, and comes back with a code and the state.
+    // Google: the browser goes there by way of this server, which knows it's Ada's, and comes back
+    // with a code and the state.
     let start = app.ok("POST", "api/v1/calendars/oauth/google", None).await;
-    let to = Url::parse(start["url"].as_str().unwrap()).unwrap();
+    let go = Url::parse(start["url"].as_str().unwrap()).unwrap();
+    assert_eq!(go.origin(), server.url.origin());
+    let mut browser = signed_in(&server, ada).await;
+    let response = browser.get(&go).await;
+    let to = location(&response, &server.url);
     assert!(to.as_str().starts_with(&authorize), "{to}");
     let pairs: std::collections::HashMap<_, _> = to.query_pairs().into_owned().collect();
     assert_eq!(
@@ -371,7 +390,7 @@ async fn calendars_connect_and_their_events_come_back_merged() {
             pairs["state"]
         ))
         .unwrap();
-    let page = reqwest::get(callback.clone()).await.unwrap();
+    let page = browser.get(&callback).await;
     assert_eq!(page.status(), 200);
     assert!(
         page.text()
@@ -387,7 +406,7 @@ async fn calendars_connect_and_their_events_come_back_merged() {
         "{form}"
     );
     // The same state again is refused: it's used up.
-    let again = reqwest::get(callback).await.unwrap();
+    let again = browser.get(&callback).await;
     assert_eq!(again.status(), 400);
 
     let overview = app.ok("GET", "api/v1/calendars", None).await;
@@ -555,4 +574,299 @@ async fn a_calendar_on_a_private_address_needs_the_admin_to_allow_it() {
     );
     let overview = app.ok("GET", "api/v1/calendars", None).await;
     assert_eq!(overview["google"], false);
+}
+
+/// Google agrees to give someone's calendar to whichever account asked. A link that starts or
+/// finishes that, sent to another person, mustn't get theirs.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_calendar_connects_only_in_its_own_persons_browser() {
+    let (fakes, fake) = fake_services().await;
+    let token = format!("{fakes}google/token");
+    let api = format!("{fakes}google/api");
+    let authorize = format!("{fakes}google/authorize");
+    let Some(server) = common::serve(&[
+        ("DRUSITE__AUTH__PASSWORD__ENABLED", "true"),
+        ("DRUSITE__AUTH__SELF_SIGNUP", "true"),
+        ("DRUSITE__CALENDARS__REACH", "any"),
+        ("DRUSITE__CALENDARS__GOOGLE__CLIENT_ID", "drusite-test"),
+        ("DRUSITE__CALENDARS__GOOGLE__CLIENT_SECRET", "secret"),
+        (
+            "DRUSITE__CALENDARS__GOOGLE__ENDPOINTS__AUTHORIZE",
+            &authorize,
+        ),
+        ("DRUSITE__CALENDARS__GOOGLE__ENDPOINTS__TOKEN", &token),
+        ("DRUSITE__CALENDARS__GOOGLE__ENDPOINTS__API", &api),
+    ])
+    .await
+    else {
+        return;
+    };
+    // Mal signs up, so there's a password to sign in with below.
+    let mut mal_browser = Browser::new(&server.url);
+    let (status, _) = mal_browser
+        .post(
+            "/api/v1/auth/password/signup",
+            json!({ "email": "mal@example.com", "password": "correct horse battery" }),
+        )
+        .await;
+    assert_eq!(status, 200);
+    let mal = drusite_server::auth::users_by_email(&server.state, "mal@example.com")
+        .await
+        .unwrap()
+        .unwrap();
+    let app = App::new(&server, mal).await;
+    let start = app.ok("POST", "api/v1/calendars/oauth/google", None).await;
+    let go = Url::parse(start["url"].as_str().unwrap()).unwrap();
+
+    // Ada, sent the link: her browser is told, and isn't sent to Google.
+    let ada = account(&server.state, "ada@example.com").await;
+    let mut ada_browser = signed_in(&server, ada).await;
+    let response = ada_browser.get(&go).await;
+    assert_eq!(response.status(), 403);
+    assert!(response.headers().get("location").is_none());
+    assert!(
+        response
+            .text()
+            .await
+            .unwrap()
+            .contains("another Drusite account")
+    );
+    // A browser signed in to nothing is asked to sign in.
+    let mut nobody = Browser::new(&server.url);
+    let response = nobody.get(&go).await;
+    let login = location(&response, &server.url);
+    assert_eq!(login.path(), "/login");
+
+    // Mal goes on, and sends Ada the link to Google instead: her answer isn't taken, whether her
+    // browser has no cookie or one from a connection of her own.
+    let to = location(&mal_browser.get(&go).await, &server.url);
+    assert!(to.as_str().starts_with(&authorize), "{to}");
+    let state = to
+        .query_pairs()
+        .find(|(k, _)| k == "state")
+        .unwrap()
+        .1
+        .into_owned();
+    let callback = server
+        .url
+        .join(&format!(
+            "api/v1/calendars/oauth/callback?code=the-code&state={state}"
+        ))
+        .unwrap();
+    assert_eq!(ada_browser.get(&callback).await.status(), 400);
+    let ada_app = App::new(&server, ada).await;
+    let hers = ada_app
+        .ok("POST", "api/v1/calendars/oauth/google", None)
+        .await;
+    let hers = Url::parse(hers["url"].as_str().unwrap()).unwrap();
+    assert_eq!(ada_browser.get(&hers).await.status(), 303);
+    assert_eq!(ada_browser.get(&callback).await.status(), 400);
+    assert!(fake.token_forms.lock().unwrap().is_empty());
+    // It isn't used up by that: Mal's own browser finishes.
+    assert_eq!(mal_browser.get(&callback).await.status(), 200);
+
+    // The browser that wasn't signed in signs in and comes back to where it was.
+    let start = app.ok("POST", "api/v1/calendars/oauth/google", None).await;
+    let go = Url::parse(start["url"].as_str().unwrap()).unwrap();
+    let login = location(&nobody.get(&go).await, &server.url);
+    let request = login
+        .query_pairs()
+        .find(|(k, _)| k == "request")
+        .unwrap()
+        .1
+        .into_owned();
+    let info: Value = nobody
+        .get(&nobody.url(&format!("/api/v1/auth/request/{request}")))
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(info["client"], "Drusite to connect a calendar");
+    let (status, step) = nobody
+        .post(
+            "/api/v1/auth/password/login",
+            json!({ "email": "mal@example.com", "password": "correct horse battery",
+                    "request": request }),
+        )
+        .await;
+    assert_eq!(status, 200, "{step}");
+    let next = nobody.url(step["next"].as_str().unwrap());
+    let back = location(&nobody.get(&next).await, &server.url);
+    assert_eq!(back, go);
+    let to = location(&nobody.get(&back).await, &server.url);
+    assert!(to.as_str().starts_with(&authorize), "{to}");
+}
+
+/// A server for one test, that can go away.
+async fn serve_fake(app: Router) -> (Url, tokio::task::JoinHandle<()>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+    let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (url, task)
+}
+
+const RANGE: &str = "api/v1/calendars/events?from=2026-12-01T00:00:00Z&to=2026-12-08T00:00:00Z";
+
+/// A CalDAV server names the addresses to call next: never another server's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_caldav_server_cant_send_the_password_elsewhere() {
+    let called = Arc::new(Mutex::new(0));
+    let count = Arc::clone(&called);
+    let (elsewhere, _task) = serve_fake(Router::new().fallback(move || {
+        *count.lock().unwrap() += 1;
+        async { StatusCode::OK }
+    }))
+    .await;
+    let to = elsewhere.clone();
+    let (dav, _task) = serve_fake(Router::new().fallback(move || {
+        let answer = multistatus(&format!(
+            "<d:response><d:href>/</d:href><d:propstat><d:prop><d:current-user-principal><d:href>{to}ada/</d:href></d:current-user-principal></d:prop></d:propstat></d:response>"
+        ));
+        async { answer }
+    }))
+    .await;
+    let Some(server) = common::serve(&[
+        ("DRUSITE__AUTH__PASSWORD__ENABLED", "true"),
+        ("DRUSITE__CALENDARS__REACH", "any"),
+    ])
+    .await
+    else {
+        return;
+    };
+    let ada = account(&server.state, "ada@example.com").await;
+    let app = App::new(&server, ada).await;
+    let (status, v) = app
+        .api(
+            "POST",
+            "api/v1/calendars/caldav",
+            Some(json!({ "url": format!("{dav}dav/"), "username": "ada", "password": "app-pass" })),
+        )
+        .await;
+    assert_eq!(status, 400, "{v}");
+    assert!(
+        v["message"]
+            .as_str()
+            .unwrap()
+            .contains("your password isn't for there"),
+        "{v}"
+    );
+
+    // Nor one saved before that was checked.
+    let (fakes, _) = fake_services().await;
+    app.ok(
+        "POST",
+        "api/v1/calendars/caldav",
+        Some(json!({ "url": format!("{fakes}dav/"), "username": "ada", "password": "app-pass" })),
+    )
+    .await;
+    sqlx::query("UPDATE calendars SET remote = $1")
+        .bind(format!("{elsewhere}calendars/ada/work/"))
+        .execute(server.db.admin.pool())
+        .await
+        .unwrap();
+    let got = app.ok("GET", RANGE, None).await;
+    assert_eq!(got["events"], json!([]));
+    assert_eq!(got["problems"].as_array().unwrap().len(), 1, "{got}");
+    assert_eq!(*called.lock().unwrap(), 0);
+}
+
+/// Calendars connected while private addresses were allowed stop when they aren't any more.
+#[tokio::test(flavor = "multi_thread")]
+async fn saved_calendars_follow_the_reach_there_is_now() {
+    let (fakes, _) = fake_services().await;
+    let Some(server) = common::serve(&[
+        ("DRUSITE__AUTH__PASSWORD__ENABLED", "true"),
+        ("DRUSITE__CALENDARS__REACH", "any"),
+    ])
+    .await
+    else {
+        return;
+    };
+    let ada = account(&server.state, "ada@example.com").await;
+    let mut app = App::new(&server, ada).await;
+    app.ok(
+        "POST",
+        "api/v1/calendars/caldav",
+        Some(json!({ "url": format!("{fakes}dav/"), "username": "ada", "password": "app-pass" })),
+    )
+    .await;
+    app.ok(
+        "POST",
+        "api/v1/calendars/feed",
+        Some(json!({ "url": format!("{fakes}feed.ics") })),
+    )
+    .await;
+    let got = app.ok("GET", RANGE, None).await;
+    assert_eq!(got["events"].as_array().unwrap().len(), 2, "{got}");
+
+    let (public_only, _state) = server.second_node().await;
+    app.server = public_only;
+    let got = app.ok("GET", RANGE, None).await;
+    assert_eq!(got["events"], json!([]), "{got}");
+    let problems = got["problems"].as_array().unwrap();
+    assert_eq!(problems.len(), 2);
+    for p in problems {
+        assert!(
+            p["message"].as_str().unwrap().contains("private network"),
+            "{p}"
+        );
+    }
+}
+
+/// What a feed gives is read up to a limit, and why it couldn't be read never says its address,
+/// which is often secret.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_feed_that_fails_keeps_its_address_to_itself() {
+    let long = Router::new().route(
+        "/long.ics",
+        get(|| async { format!("BEGIN:VCALENDAR\r\n{}", "X:y\r\n".repeat(4_000_000)) }),
+    );
+    let (long, _task) = serve_fake(long).await;
+    let (feed, task) = serve_fake(Router::new().route(
+        "/private-7f3a/basic.ics",
+        get(|| async {
+            (
+                [("content-type", "text/calendar"), ("connection", "close")],
+                FEED,
+            )
+        }),
+    ))
+    .await;
+    let Some(server) = common::serve(&[
+        ("DRUSITE__AUTH__PASSWORD__ENABLED", "true"),
+        ("DRUSITE__CALENDARS__REACH", "any"),
+    ])
+    .await
+    else {
+        return;
+    };
+    let ada = account(&server.state, "ada@example.com").await;
+    let app = App::new(&server, ada).await;
+    let (status, v) = app
+        .api(
+            "POST",
+            "api/v1/calendars/feed",
+            Some(json!({ "url": format!("{long}long.ics") })),
+        )
+        .await;
+    assert_eq!(status, 400, "{v}");
+    assert!(v["message"].as_str().unwrap().contains("too long"), "{v}");
+
+    app.ok(
+        "POST",
+        "api/v1/calendars/feed",
+        Some(json!({ "url": format!("{feed}private-7f3a/basic.ics") })),
+    )
+    .await;
+    task.abort();
+    let _ = task.await;
+    let got = app.ok("GET", RANGE, None).await;
+    let message = got["problems"][0]["message"].as_str().unwrap();
+    assert!(message.contains("didn't answer"), "{got}");
+    assert!(!got.to_string().contains("7f3a"), "{got}");
+    let kept: String = sqlx::query_scalar("SELECT problem FROM calendar_accounts")
+        .fetch_one(server.db.admin.pool())
+        .await
+        .unwrap();
+    assert_eq!(kept, message);
 }

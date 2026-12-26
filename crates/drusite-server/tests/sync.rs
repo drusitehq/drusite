@@ -553,6 +553,124 @@ async fn early_subscriptions_wait_and_pushes_with_gaps_are_refused() {
     .unwrap();
 }
 
+/// An editor's update that writes to what's written once, when a document is made, would be refused
+/// by every other device, with all that builds on it: the server doesn't store it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_update_to_what_made_a_document_is_refused() {
+    use drusite_proto::DocKind;
+    use drusite_server::sync::store::{self, DocError};
+
+    let Some(server) = common::serve(&password_server()).await else {
+        return;
+    };
+    let user = account(&server.state, "ada@example.com").await;
+    let mut mac = Device::new(&server.state, user, "read write").await;
+    mac.connect(&server.url, None);
+    let ws = *mac.workspace().as_uuid();
+    eventually("the workspace is on the server", || {
+        server_has_doc(&server, ws)
+    })
+    .await;
+    let mut page = drusite_crdt::Page::create().unwrap();
+    let id = *page.id().as_uuid();
+    let origin = uuid::Uuid::now_v7();
+    let snapshot = page.export_snapshot().unwrap();
+    store::open(
+        &server.state,
+        user,
+        store::Writer::SERVER,
+        id,
+        ws,
+        DocKind::Page,
+        &snapshot,
+        origin,
+        None,
+    )
+    .await
+    .unwrap();
+    let push = async |doc: uuid::Uuid, update: Vec<u8>| {
+        store::append(
+            &server.state,
+            user,
+            store::Writer::SERVER,
+            doc,
+            ws,
+            &update,
+            origin,
+        )
+        .await
+    };
+
+    // Another document's own beginning, as updates and as a snapshot.
+    let other = drusite_crdt::Page::create().unwrap();
+    let from_start = other
+        .export_updates(&loro::VersionVector::default())
+        .unwrap();
+    // And a write straight to this one's.
+    let raw = loro::LoroDoc::from_snapshot(&snapshot).unwrap();
+    let before = raw.oplog_vv();
+    raw.get_map("meta").insert("id", "someone else's").unwrap();
+    raw.commit();
+    let direct = raw.export(loro::ExportMode::updates(&before)).unwrap();
+    for (doc, update) in [
+        (id, from_start.clone()),
+        (id, other.export_snapshot().unwrap()),
+        (id, direct),
+        (ws, from_start),
+    ] {
+        let refused = push(doc, update).await;
+        assert!(matches!(refused, Err(DocError::Invalid(_))), "{refused:?}");
+    }
+
+    // A private or shared tree, which says which workspace it's of there.
+    let mut doc = drusite_crdt::Workspace::create().unwrap();
+    let tree = doc.create_tree().unwrap();
+    let mut tx = server.state.db().as_system().await.unwrap();
+    sqlx::query(
+        "INSERT INTO documents (id, workspace_id, kind, created_by) VALUES ($1, $2, 'tree', $3)",
+    )
+    .bind(tree.as_uuid())
+    .bind(ws)
+    .bind(user.as_uuid())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO page_access (tree_id, workspace_id, user_id, role, direct_role, added_by)
+         VALUES ($1, $2, $3, 'editor', 'editor', $3)",
+    )
+    .bind(tree.as_uuid())
+    .bind(ws)
+    .bind(user.as_uuid())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let first = doc.tree_export_snapshot(tree).unwrap();
+    push(*tree.as_uuid(), first.clone()).await.unwrap();
+    let raw = loro::LoroDoc::from_snapshot(&first).unwrap();
+    let before = raw.oplog_vv();
+    raw.get_map("meta")
+        .insert("workspace", uuid::Uuid::now_v7().to_string())
+        .unwrap();
+    raw.commit();
+    let direct = raw.export(loro::ExportMode::updates(&before)).unwrap();
+    let refused = push(*tree.as_uuid(), direct).await;
+    assert!(matches!(refused, Err(DocError::Invalid(_))), "{refused:?}");
+
+    // What merely says "meta" is text like any other, and everything sent again is fine.
+    let block = page.order()[0];
+    page.insert_text(block, 0, "metadata and metaphors")
+        .unwrap();
+    push(
+        id,
+        page.export_updates(&loro::VersionVector::default())
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+}
+
 /// History: the server records who wrote each change as it arrives, keeps that past
 /// compaction, and tells the account's other devices, so their history names the person and the
 /// device.

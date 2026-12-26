@@ -46,6 +46,10 @@ struct Device {
 
 impl Device {
     async fn new(state: &AppState, user: UserId) -> Self {
+        Self::with_scope(state, user, "read write").await
+    }
+
+    async fn with_scope(state: &AppState, user: UserId, scope: &str) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let core =
             Core::open(dir.path(), &StoreKey::generate().unwrap(), Box::new(|_| {})).unwrap();
@@ -57,7 +61,7 @@ impl Device {
             &NewGrant {
                 user,
                 client_id: "drusite-app",
-                scope: "read write".to_owned(),
+                scope: scope.to_owned(),
                 dpop_jkt: Some(&key.jwk().thumbprint()),
                 method: Method::Password,
                 device_name: "test",
@@ -326,4 +330,64 @@ async fn views_are_counted_and_view_history_is_up_to_each_person() {
         .await;
     assert_eq!(feed[0]["page"], plan.to_string());
     assert_eq!(feed[0]["who"]["you"], true);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_view_counts_only_in_the_pages_own_workspace() {
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let admin = server.db.admin.pool();
+    let ada = account(&server.state, "ada@example.com").await;
+    let (ours, theirs, page) = (
+        uuid::Uuid::now_v7(),
+        uuid::Uuid::now_v7(),
+        uuid::Uuid::now_v7(),
+    );
+    for ws in [ours, theirs] {
+        sqlx::query("INSERT INTO workspaces (id, created_by) VALUES ($1, $2)")
+            .bind(ws)
+            .bind(ada.as_uuid())
+            .execute(admin)
+            .await
+            .unwrap();
+    }
+    sqlx::query("INSERT INTO documents (id, workspace_id, kind) VALUES ($1, $2, 'page')")
+        .bind(page)
+        .bind(ours)
+        .execute(admin)
+        .await
+        .unwrap();
+    // A published copy of another workspace may name any page.
+    drusite_server::analytics::public_view(&server.state, theirs, page).await;
+    let counted = async || {
+        sqlx::query_as::<_, (uuid::Uuid, i32)>("SELECT workspace_id, public FROM page_view_days")
+            .fetch_all(admin)
+            .await
+            .unwrap()
+    };
+    assert_eq!(counted().await, []);
+    drusite_server::analytics::public_view(&server.state, ours, page).await;
+    drusite_server::analytics::public_view(&server.state, theirs, page).await;
+    assert_eq!(counted().await, [(ours, 1)]);
+
+    // A read-only sign-in looks at the view history setting, and can't change it.
+    sqlx::query(
+        "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
+    )
+    .bind(ours)
+    .bind(ada.as_uuid())
+    .execute(admin)
+    .await
+    .unwrap();
+    let reading = Device::with_scope(&server.state, ada, "read").await;
+    let path = format!("api/v1/workspaces/{ours}/view-history");
+    for show in [false, true] {
+        let (status, body) = reading
+            .api(&server.url, "PUT", &path, Some(json!({ "show": show })))
+            .await;
+        assert_eq!((status, &body["error"]), (403, &json!("read_only")));
+    }
+    let (status, body) = reading.api(&server.url, "GET", &path, None).await;
+    assert_eq!((status, &body["show"]), (200, &json!(true)));
 }

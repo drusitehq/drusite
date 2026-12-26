@@ -771,3 +771,59 @@ fn pipe_tables_keep_their_cells_formatting() {
         normalise_spans(&block.spans)
     );
 }
+
+/// A table with one row far wider than its many others isn't padded, and still loses no cell.
+#[test]
+fn a_table_too_ragged_to_pad_keeps_every_cell() {
+    use drusite_model::table::{self, CELL, ROW};
+    let cells = |b: &[drusite_model::Span]| -> Vec<String> {
+        table::rows(b)
+            .into_iter()
+            .flatten()
+            .map(|c| c.iter().map(|s| s.text.as_str()).collect::<String>())
+            .filter(|t| !t.is_empty())
+            .collect()
+    };
+    let table = |rows: usize, wide: usize| Block {
+        style: Default::default(),
+        id: BlockId::from_uuid(Uuid::from_u128(7)),
+        kind: BlockKind::Table {
+            caption: String::new(),
+            header_row: true,
+            header_column: false,
+            fit_width: false,
+            widths: Vec::new(),
+        },
+        indent: 0,
+        spans: vec![Span::plain(format!(
+            "first{}{ROW}{}last",
+            format!("{ROW}row").repeat(rows),
+            format!("wide{CELL}").repeat(wide)
+        ))],
+    };
+    let ragged = table(1000, 200);
+    let out = write(
+        &Frontmatter::default(),
+        std::slice::from_ref(&ragged),
+        &Files,
+    );
+    assert!(out.len() < 20_000, "{}", out.len());
+    let back = read(&out, &Files);
+    assert_eq!(back.blocks.len(), 1);
+    assert_eq!(cells(&back.blocks[0].spans), cells(&ragged.spans));
+    // Past what a Markdown reader fills in, its text is still in what is written, once.
+    let huge = table(20_000, 20_000);
+    let out = write(&Frontmatter::default(), &[huge], &Files);
+    assert!(out.len() < 800_000, "{}", out.len());
+    assert_eq!(out.matches("row").count(), 20_000);
+    assert_eq!(out.matches("wide").count(), 20_000);
+    let all: String = read(&out, &Files)
+        .blocks
+        .iter()
+        .flat_map(|b| &b.spans)
+        .map(|s| s.text.as_str())
+        .collect();
+    assert_eq!(all.matches("wide").count(), 20_000);
+    // (The reader takes the row it gives up at twice.)
+    assert!(all.matches("row").count() >= 20_000);
+}

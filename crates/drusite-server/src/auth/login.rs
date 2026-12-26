@@ -42,14 +42,16 @@ pub(super) enum Step {
     },
 }
 
-/// Signs the browser in as `user` and answers with where to go next.
+/// Signs the browser in as `user` and answers with where to go next. `epoch` is the account's
+/// from when the person was checked.
 pub(super) async fn complete(
     state: &AppState,
     user: UserId,
+    epoch: i64,
     method: Method,
     request: Option<Uuid>,
 ) -> AuthResult<Response> {
-    let cookie = session::start(state, user, method).await?;
+    let cookie = session::start(state, user, epoch, method).await?;
     tracing::info!(%user, method = method.as_str(), "signed in");
     Ok((
         [

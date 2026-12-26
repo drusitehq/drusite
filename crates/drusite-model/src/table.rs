@@ -10,7 +10,8 @@
 //!
 //! Concurrent edits can leave rows of different lengths (a column added on one device while a
 //! row was added on another). Every reader pads them: a table has as many columns as its longest
-//! row, and the cells a row lacks are empty.
+//! row, and the cells a row lacks are empty. Only a table whose padding would dwarf what it holds
+//! keeps its rows as they are ([`padded_width`]).
 
 use crate::{Marks, Span};
 
@@ -24,11 +25,36 @@ pub const CELL: char = '\u{1F}';
 /// Starts each row after the first (the ASCII record separator).
 pub const ROW: char = '\u{1E}';
 
+/// A table up to this many cells is always padded.
+const PADDED_CELLS: usize = 4096;
+/// Past that, one is padded to at most this many times the cells it holds.
+const PADDED_RATIO: usize = 16;
+
 /// A cell: its text as spans.
 pub type Cell = Vec<Span>;
 
-/// A table's cells by row, from its spans: every row as long as the longest, padded with empty
-/// cells. An empty table is one empty cell.
+/// How long rows of these lengths are made with empty cells: as long as the longest, so the
+/// table is a rectangle. A few thousand separators can ask for billions of cells that way (many
+/// short rows and one very long), so past a size the padding is limited by the cells really
+/// there, and a table asking for more keeps its rows as they are (1). The editor has the same
+/// rule (`paddedWidth` in ui/src/editor/convert.ts).
+fn padded_width(lengths: impl Iterator<Item = usize>) -> usize {
+    let (mut count, mut held, mut width) = (0_usize, 0_usize, 1);
+    for length in lengths {
+        count += 1;
+        held = held.saturating_add(length);
+        width = width.max(length);
+    }
+    if count.saturating_mul(width) <= PADDED_CELLS.max(held.saturating_mul(PADDED_RATIO)) {
+        width
+    } else {
+        1
+    }
+}
+
+/// A table's cells by row, from its spans. Rows are padded with empty cells to the longest, so
+/// they are all as long, except in a table far too ragged for that: see [`padded_width`]. An
+/// empty table is one empty cell.
 pub fn rows(spans: &[Span]) -> Vec<Vec<Cell>> {
     let mut rows: Vec<Vec<Cell>> = vec![vec![Vec::new()]];
     for span in spans {
@@ -66,9 +92,11 @@ pub fn rows(spans: &[Span]) -> Vec<Vec<Cell>> {
         }
         flush(&mut run, &mut rows);
     }
-    let width = rows.iter().map(Vec::len).max().unwrap_or(1);
+    let width = padded_width(rows.iter().map(Vec::len));
     for r in &mut rows {
-        r.resize_with(width, Vec::new);
+        if r.len() < width {
+            r.resize_with(width, Vec::new);
+        }
     }
     rows
 }
@@ -174,6 +202,47 @@ mod tests {
         assert!(r.iter().all(|row| row.len() == 3));
         assert_eq!(r[1][0], vec![Span::plain("d")]);
         assert!(r[1][2].is_empty());
+    }
+
+    #[test]
+    fn a_table_far_too_ragged_keeps_its_rows() {
+        // A row of 100,000 cells and 100,000 rows of one: ten billion cells, if padded.
+        let text = format!(
+            "{}end{}",
+            CELL.to_string().repeat(99_999),
+            format!("{ROW}x").repeat(100_000)
+        );
+        let r = rows(&[Span::plain(text.clone())]);
+        assert_eq!(r.len(), 100_001);
+        assert_eq!(r[0].len(), 100_000);
+        assert_eq!(r[0][99_999], vec![Span::plain("end")]);
+        assert!(r[1..].iter().all(|row| *row == [[Span::plain("x")]]));
+        // Nothing is lost, and a second pass changes nothing.
+        let again = spans(&r);
+        assert_eq!(again, vec![Span::plain(text)]);
+        assert_eq!(rows(&again), r);
+    }
+
+    #[test]
+    fn padding_goes_by_the_cells_a_table_holds() {
+        let width = |lengths: &[usize]| padded_width(lengths.iter().copied());
+        assert_eq!(width(&[]), 1);
+        assert_eq!(width(&[3, 1]), 3);
+        // Up to 4,096 cells whatever it holds, then up to 16 times what it does.
+        let one_long = |rows: usize, long: usize| {
+            let mut lengths = vec![1; rows];
+            lengths[0] = long;
+            padded_width(lengths.into_iter())
+        };
+        assert_eq!(one_long(64, 64), 64);
+        assert_eq!(one_long(65, 64), 1);
+        assert_eq!(one_long(1000, 16), 16);
+        assert_eq!(one_long(1000, 17), 1);
+        assert_eq!(width(&[usize::MAX, 1, 1]), usize::MAX);
+        assert_eq!(
+            width(&[usize::MAX / 16, usize::MAX / 16, 1]),
+            usize::MAX / 16
+        );
     }
 
     #[test]

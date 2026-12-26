@@ -157,6 +157,10 @@ and people functions. Empty values behave as Notion's do (`prop("Number") + 1` i
 is unset; `empty(0)` is true), and numbers show to 12 decimal places, as Notion shows them. The
 editor refuses what Notion's refuses, with the reason.
 
+A formula can be up to 64 KB long and 200 levels deep, far more than one that's written by hand.
+One that would build an enormous text or list, or never end, shows an error in its cells instead,
+and the rest of the database shows as usual.
+
 Checked against Notion itself: the results Notion showed for about 120 formulas, on a filled row
 and an empty one, are a test. Not supported yet: text colours, links as links, and time zones in
 `formatDate`.

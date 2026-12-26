@@ -29,6 +29,8 @@ mod e2ee;
 mod engine;
 pub mod export;
 #[cfg(feature = "sqlite")]
+mod folder;
+#[cfg(feature = "sqlite")]
 pub mod history;
 pub mod import;
 #[cfg(feature = "sqlite")]
@@ -38,7 +40,7 @@ pub mod links;
 #[cfg(feature = "sqlite")]
 pub mod meaning;
 pub mod meetings;
-mod published;
+pub mod published;
 pub mod release;
 #[cfg(feature = "sqlite")]
 pub mod search;

@@ -48,7 +48,9 @@ change to a scan is tried before it merges.
 
 - **A secret**: revoke it first, then remove it. A file that only looks like a secret, such as a
   test fixture, goes in `.gitleaks.toml` with the reason, and only for the rule it trips. A pull
-  request is scanned with main's `.gitleaks.toml`, so it can't allow its own finding.
+  request is scanned with main's `.gitleaks.toml`, so it can't allow its own finding. That file is
+  the only way to allow one: `gitleaks:allow` comments and a `.gitleaksignore` are ignored, on
+  pull requests and in the weekly scan.
 - **ZAP**: any finding fails the run, except the ones `.github/zap/rules.tsv` accepts, each
   with its reason: `IGNORE` for false positives, `INFO` for known findings still open (kept in
   the report). The routes it scans are in `.github/zap/openapi.yaml`: add a route there when it

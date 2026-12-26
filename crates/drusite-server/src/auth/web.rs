@@ -168,6 +168,21 @@ struct Pending {
     verifier: String,
 }
 
+/// Whether the request comes from a browser signed in to `user`: on the sign-in pages, or in the
+/// web app.
+pub async fn signed_in_as(state: &AppState, headers: &HeaderMap, user: UserId) -> AuthResult<bool> {
+    if session::current(state, headers)
+        .await?
+        .is_some_and(|s| s.user == user)
+    {
+        return Ok(true);
+    }
+    Ok(matches!(
+        lookup(state, headers).await?,
+        Lookup::Live { user: theirs, .. } if theirs == user
+    ))
+}
+
 /// Starts signing the browser in.
 async fn login(State(state): State<AppState>) -> AuthResult<Response> {
     let verifier = URL_SAFE_NO_PAD.encode(crate::crypto::random_bytes::<32>()?.as_ref());

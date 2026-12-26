@@ -281,7 +281,7 @@ impl Core {
                     &n.to_le_bytes(),
                 ],
             );
-            if !self.workspace.knew_page(id) && self.store.load(&id.to_string())?.is_none() {
+            if !self.workspace.knew_page(id) && !self.store.has_doc(&id.to_string())? {
                 return Ok(drusite_crdt::Page::create_same(id, blocks)?);
             }
             n += 1;
@@ -346,7 +346,7 @@ impl Core {
             Some(user) => {
                 let ws = *self.workspace.id().as_uuid();
                 let id = PageId::derived(0, &[b"the journal", ws.as_bytes(), user.as_bytes()]);
-                (!self.workspace.knew_page(id) && self.store.load(&id.to_string())?.is_none())
+                (!self.workspace.knew_page(id) && !self.store.has_doc(&id.to_string())?)
                     .then(|| drusite_crdt::Page::create_same(id, &[]))
                     .transpose()?
             }

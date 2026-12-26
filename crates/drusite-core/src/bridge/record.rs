@@ -10,17 +10,15 @@
 //! It's in a hidden folder that tells Git to leave it out: it changes with every round, and a
 //! tracked file that does would stop every checkout and pull.
 
-use std::path::Path;
-
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde::{Deserialize, Serialize};
 
-use super::write_atomic;
+use crate::folder::Folder;
 use crate::store::BridgeFile;
 
-const DIR: &str = ".drusite-record";
-const FILE: &str = "pages";
+const IGNORE: &str = ".drusite-record/.gitignore";
+const FILE: &str = ".drusite-record/pages";
 
 /// One file, as a line of JSON.
 #[derive(Serialize, Deserialize)]
@@ -53,24 +51,22 @@ pub(super) fn text(files: &[BridgeFile]) -> String {
     lines.join("\n")
 }
 
-pub(super) fn is_there(root: &Path) -> bool {
-    root.join(DIR).join(FILE).is_file()
+pub(super) fn is_there(root: &Folder) -> bool {
+    root.is_file(FILE)
 }
 
-pub(super) fn write(root: &Path, text: &str) -> std::io::Result<()> {
-    let dir = root.join(DIR);
-    let ignore = dir.join(".gitignore");
-    if !ignore.is_file() {
-        write_atomic(&ignore, b"*\n")?;
+pub(super) fn write(root: &Folder, text: &str) -> std::io::Result<()> {
+    if !root.is_file(IGNORE) {
+        root.write(IGNORE, b"*\n")?;
     }
-    write_atomic(&dir.join(FILE), text.as_bytes())?;
+    root.write(FILE, text.as_bytes())?;
     Ok(())
 }
 
 /// The files recorded in `root`; none where there's no record. A line that can't be read is left
 /// out: its file is then one nothing is known about.
-pub(super) fn read(root: &Path) -> Vec<BridgeFile> {
-    let Ok(text) = std::fs::read_to_string(root.join(DIR).join(FILE)) else {
+pub(super) fn read(root: &Folder) -> Vec<BridgeFile> {
+    let Ok(text) = root.read_to_string(FILE) else {
         return Vec::new();
     };
     text.lines()

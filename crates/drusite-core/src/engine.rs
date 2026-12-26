@@ -54,9 +54,13 @@ pub struct Core {
     pub(crate) e2ee_answers: crate::e2ee::Answers,
     /// Encrypted entries that didn't check out and weren't applied, since the app started.
     pub(crate) quarantined: u64,
+    /// How many times a workspace here became standard again since the app started.
+    pub(crate) back_to_standard: u64,
     /// Published pages of an encrypted workspace whose copies are to be sent, since when
     /// (Unix ms; 0 for at once). See `crate::published`.
     pub(crate) published_due: HashMap<drusite_model::PageId, i64>,
+    /// Published pages whose last copy left out files this device didn't have, and which.
+    pub(crate) published_waiting: HashMap<drusite_model::PageId, HashSet<String>>,
     /// Called when the open workspace changes, so the sync driver reconnects for it.
     pub(crate) on_switch: Option<Box<dyn Fn() + Send>>,
     /// Where saving each restricted tree of the open workspace goes on from.
@@ -133,12 +137,15 @@ impl Core {
             wanted_workspace: None,
             e2ee_answers: crate::e2ee::Answers::default(),
             quarantined: 0,
+            back_to_standard: 0,
             published_due: HashMap::new(),
+            published_waiting: HashMap::new(),
             on_switch: None,
             tree_at: HashMap::new(),
             wanted_trees: HashSet::new(),
         };
         core.attach_trees()?;
+        core.place_docs()?;
         core.place_files()
             .map_err(|e| Error::Corrupt(format!("placing files: {}", e.message)))?;
         let (doc, peer) = (core.workspace.id().to_string(), core.workspace.peer());
@@ -319,7 +326,7 @@ impl Core {
                     .to_string(),
             }),
             Command::E2eeApproverCode { approval } => Ok(Response::E2eeCode {
-                code: crate::e2ee::approver_code(&self.store, &self.e2ee_answers, &approval)?,
+                code: crate::e2ee::approver_code(&self.store, &mut self.e2ee_answers, &approval)?,
                 body: None,
             }),
             Command::E2eeApprove { approval } => Ok(Response::E2eeBody {
@@ -333,7 +340,7 @@ impl Core {
                 body: crate::e2ee::register(&self.store)?.to_string(),
             }),
             Command::E2eeNewRecoveryKey => {
-                let (body, words) = crate::e2ee::new_recovery_key(&self.store)?;
+                let (body, words) = crate::e2ee::new_recovery_key(&mut self.store)?;
                 Ok(Response::E2eeSetUp {
                     body: body.to_string(),
                     words: crate::api::SecretText(words.to_string()),
@@ -356,8 +363,12 @@ impl Core {
             Command::OpenServerAgentCalls { items } => Ok(Response::ServerAgentCalls {
                 activity: self.open_server_agent_calls(&items)?,
             }),
-            Command::UndoSealedAgentCall { tool, effects } => {
-                self.undo_sealed_agent_call(tool, &effects)?;
+            Command::UndoSealedAgentCall {
+                id,
+                sealed_summary,
+                effects,
+            } => {
+                self.undo_sealed_agent_call(&id, sealed_summary.as_deref(), &effects)?;
                 Ok(Response::Done)
             }
             Command::E2eeMovePage { page, to, everyone } => Ok(Response::E2eeBody {
@@ -366,8 +377,12 @@ impl Core {
             Command::E2eePeople => Ok(Response::E2eePeople {
                 people: crate::e2ee::people(&self.store)?,
             }),
-            Command::E2eeTrust { user, verified } => {
-                crate::e2ee::trust(&mut self.store, &user, verified)?;
+            Command::E2eeTrust {
+                user,
+                verified,
+                code,
+            } => {
+                crate::e2ee::trust(&mut self.store, &user, verified, &code)?;
                 self.trust_grew(false)
                     .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?;
                 Ok(Response::Done)

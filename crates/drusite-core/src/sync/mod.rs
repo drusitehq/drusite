@@ -20,6 +20,8 @@
 mod copies;
 #[cfg(feature = "net")]
 mod files;
+#[cfg(test)]
+mod hostile;
 #[cfg(feature = "net")]
 pub mod net;
 mod others;
@@ -73,7 +75,13 @@ pub struct Session {
     access_in_doubt: bool,
     /// Workspaces of this device that aren't open, going up beside the open one.
     others: Option<others::Others>,
+    /// What the server showed, on this connection, as proof that someone turned encryption off, by
+    /// container. Checked when it says a document this device seals is readable there.
+    turned_off: HashMap<[u8; 16], Vec<u8>>,
 }
+
+/// The most proofs one connection keeps: one for each private or shared tree of a workspace.
+const MAX_PROOFS: usize = 20_000;
 
 #[derive(Debug)]
 pub(crate) struct Subscription {
@@ -106,8 +114,8 @@ struct Sealing {
     sealer: Option<crate::e2ee::Sealer>,
     /// This account's own document there.
     account: Option<Uuid>,
-    /// Documents not encrypted yet, while the workspace is being converted.
-    standard: HashSet<Uuid>,
+    /// Which documents may be readable, while the workspace is being converted.
+    readable: crate::e2ee::Readable,
 }
 
 /// How one document stands with the server.
@@ -133,6 +141,20 @@ pub const NOT_YOURS: &str = "This account isn't in this workspace on the server.
 pub const NO_KEYS: &str = "This workspace is end-to-end encrypted, and this device doesn't have its \
      keys on this server yet, so it isn't syncing. Finish in Settings → Security.";
 
+/// What to say when the server has an encrypted workspace readable, and nothing shows that anyone in
+/// it turned encryption off.
+pub const NOT_TURNED_OFF: &str = "This workspace is end-to-end encrypted, but your server says it \
+     isn't, and nothing shows that an owner turned encryption off. So nothing is sent to it: your \
+     notes are safe on this device. If encryption is being turned on, this ends by itself. If an \
+     owner is turning it off, they need the newest Drusite app and server. If one did before Drusite \
+     0.14, remove the workspace from this device and open it again.";
+
+/// What to say when the server has another key for an encrypted workspace than this device.
+pub const OTHER_KEY: &str = "Your server sent a different key for this end-to-end encrypted \
+     workspace, and nothing shows it's from someone who has the one on this device. So nothing is \
+     sent: your notes are safe on this device. Check with the people in it. To take the server's \
+     copy instead, remove the workspace from this device and open it again.";
+
 /// The server refused something that sync can't get past by itself.
 #[derive(Debug, thiserror::Error)]
 pub enum SyncError {
@@ -140,6 +162,10 @@ pub enum SyncError {
     Forbidden(String),
     #[error("The server didn't take this workspace: {0}. Its notes are safe on this device.")]
     Refused(String),
+    #[error("{NOT_TURNED_OFF}")]
+    NotTurnedOff,
+    #[error("{OTHER_KEY}")]
+    OtherKey,
     #[error(transparent)]
     Core(#[from] Error),
 }
@@ -370,7 +396,9 @@ impl Core {
     pub fn signed_in(&mut self, server: &str, token: &str, user: Option<&str>) -> Result<()> {
         if self.store.sign_in(server, token, user)? {
             // Another account's keys are no use here.
-            return self.store.drop_keys();
+            self.store.drop_keys()?;
+            return crate::e2ee::forget_proof_keys(&mut self.store)
+                .map_err(|e| Error::Corrupt(e.message));
         }
         // The same account on the same server: signing out dropped this device's keys, and with
         // them whatever had come that it couldn't open yet. That comes again.
@@ -393,6 +421,8 @@ impl Core {
         if known.as_deref().is_some_and(|k| k != user) {
             self.store.forget_server()?;
             self.store.drop_keys()?;
+            crate::e2ee::forget_proof_keys(&mut self.store)
+                .map_err(|e| Error::Corrupt(e.message))?;
         }
         if known.as_deref() != Some(user) {
             self.store.set_account_user(user)?;
@@ -412,7 +442,7 @@ impl Core {
         let ws = self.workspace.id();
         let mut containers = vec![*ws.as_uuid()];
         containers.extend(self.workspace.tree_ids().iter().map(|t| *t.as_uuid()));
-        crate::e2ee::forget_container_keys(&mut self.store, &containers)
+        crate::e2ee::start_epochs_again(&mut self.store, &containers)
             .map_err(|e| Error::Corrupt(e.message))?;
         self.store.forget_workspace(&ws.to_string())
     }
@@ -591,6 +621,12 @@ impl Core {
             for id in self.workspace.all_pages() {
                 pages.insert(*id.as_uuid());
             }
+            if !encrypted {
+                // Chats kept while the workspace was encrypted: nobody else's to read.
+                for id in self.unlisted_account_documents()? {
+                    pages.remove(id.as_uuid());
+                }
+            }
             // Restricted trees: those here, and those the server listed that haven't come yet.
             let trees: Vec<WorkspaceId> = self.workspace.tree_ids();
             for tree in trees.iter().copied().chain(self.wanted_trees()) {
@@ -635,6 +671,10 @@ impl Core {
         let mut out = Vec::new();
         let mut new_subs = Vec::new();
         for (doc, kind) in wanted {
+            // Another workspace's document, listed in this one's tree, isn't offered as its own.
+            if self.store.is_elsewhere(&doc.to_string())? {
+                continue;
+            }
             // Fetched again from the start (see `trust_grew`): what's here already is a no-op.
             let from_start = refetch.contains(&doc.to_string());
             let (message, sub) =
@@ -665,11 +705,39 @@ impl Core {
         Ok(Some(Sealing {
             sealer: Some(sealer),
             account,
-            standard: crate::e2ee::standard_docs(&self.store)
-                .map_err(corrupt)?
-                .into_iter()
-                .collect(),
+            readable: self.readable()?,
         }))
+    }
+
+    /// Which documents of the open workspace may be readable on the server.
+    pub(crate) fn readable(&self) -> Result<crate::e2ee::Readable> {
+        crate::e2ee::Readable::load(&self.store, self.workspace.id().as_uuid())
+            .map_err(|e| Error::Corrupt(e.message))
+    }
+
+    /// Whether a readable copy of `doc` (or of the workspace this device is joining) is to be taken
+    /// from the server, or sent to it, now.
+    fn is_readable(&self, doc: Uuid) -> Result<bool> {
+        match self.sync.as_ref().and_then(|s| s.joining) {
+            Some(ws) => Ok(crate::e2ee::Readable::load(&self.store, &ws)
+                .map_err(|e| Error::Corrupt(e.message))?
+                .is(&doc, || doc)),
+            None => Ok(self.readable()?.is(&doc, || self.container_of(doc))),
+        }
+    }
+
+    /// The server has `doc` readable, and it shouldn't be: this connection leaves it alone. Without
+    /// the workspace's own document there's nothing to sync, so that ends it, and says why.
+    fn refuse_readable(&mut self, doc: Uuid) -> Result<Vec<ClientMessage>, SyncError> {
+        let joining = self.sync.as_ref().and_then(|s| s.joining);
+        if joining.unwrap_or(*self.workspace.id().as_uuid()) == doc {
+            return Err(SyncError::NotTurnedOff);
+        }
+        if let Some(sub) = self.sync.as_mut().and_then(|s| s.subscribed.get_mut(&doc)) {
+            sub.refused = true;
+            sub.writable = false;
+        }
+        Ok(Vec::new())
     }
 
     /// Whether this device may make restricted tree `tree` again on a server that lost it: only
@@ -737,16 +805,27 @@ impl Core {
             .flatten();
         // While its workspace is being converted (docs/phase11.md §8), a document is standard
         // until its turn.
-        let sealed_doc = sealing.sealer.is_some() && !sealing.standard.contains(&doc);
+        let sealed_doc =
+            sealing.sealer.is_some() && !sealing.readable.is(&doc, || self.container_of(doc));
         // A container the server may not have: with the key it has here, or a first one.
         let container = matches!(kind, WireKind::Workspace | WireKind::Tree);
-        if sealed_doc
-            && container
-            && !create.is_empty()
-            && crate::e2ee::first_key(&mut self.store, &doc).map_err(corrupt)?
-        {
+        if sealed_doc && container && !create.is_empty() {
+            crate::e2ee::start_epochs_again(&mut self.store, &[doc]).map_err(corrupt)?;
+            crate::e2ee::first_key(&mut self.store, &doc).map_err(corrupt)?;
             sealing.sealer = crate::e2ee::Sealer::load(&self.store).map_err(corrupt)?;
         }
+        // Without the key to seal it with (yet), it isn't offered.
+        let (create, create_version) = if sealed_doc
+            && Some(doc) != sealing.account
+            && sealing
+                .sealer
+                .as_ref()
+                .is_some_and(|s| !s.holds(&self.container_of(doc)))
+        {
+            (Vec::new(), None)
+        } else {
+            (create, create_version)
+        };
         let (create, create_keys) = match sealing.sealer.as_ref().filter(|_| sealed_doc) {
             Some(sealer) => {
                 let sealed = if create.is_empty() {
@@ -827,7 +906,7 @@ impl Core {
             .map(|t| *t.as_uuid())
             .filter(|t| docs.contains(t))
             .collect();
-        crate::e2ee::forget_container_keys(&mut self.store, &trees)
+        crate::e2ee::start_epochs_again(&mut self.store, &trees)
             .map_err(|e| Error::Corrupt(e.message))?;
         for doc in docs {
             let kind = if trees.contains(doc) {
@@ -933,8 +1012,12 @@ impl Core {
             == Some(doc)
     }
 
-    /// A page's snapshot and the version it holds, if this device has the page.
+    /// A page's snapshot and the version it holds, if this device has the page in the open
+    /// workspace.
     pub(crate) fn page_snapshot(&self, id: PageId) -> Result<Option<(Vec<u8>, VersionVector)>> {
+        if self.store.is_elsewhere(&id.to_string())? {
+            return Ok(None);
+        }
         if let Some(open) = self.open.get(&id) {
             return Ok(Some((open.page.export_snapshot()?, open.page.version())));
         }
@@ -946,7 +1029,8 @@ impl Core {
     }
 
     /// The container a document of the open workspace is sealed under (docs/phase11.md §3.1): a
-    /// restricted tree's key for the tree and the pages listed in it, the workspace's otherwise.
+    /// restricted tree's key for the tree and the pages listed in it (whatever the workspace's own
+    /// tree lists), the workspace's otherwise.
     pub(crate) fn container_of(&self, doc: Uuid) -> Uuid {
         let ws = *self.workspace.id().as_uuid();
         // This account's own document is sealed under its own key.
@@ -1000,6 +1084,9 @@ impl Core {
                 self.workspace.tree_version(tree)?,
                 self.workspace.tree_export_updates(tree, since)?,
             )));
+        }
+        if self.store.is_elsewhere(&doc.to_string())? {
+            return Ok(None);
         }
         let id = PageId::from_uuid(doc);
         if let Some(open) = self.open.get(&id) {
@@ -1144,8 +1231,15 @@ impl Core {
             .iter()
             .flat_map(|s| s.in_flight.values().map(|(d, _)| *d))
             .collect();
+        let readable = if ready.iter().any(|r| !r.3) {
+            Some(self.readable()?)
+        } else {
+            None
+        };
         let mut pushes = Vec::new();
         let mut behind = Vec::new();
+        // Waiting for the key they're sealed with.
+        let mut later = Vec::new();
         for (doc, kind, pushed, encrypted) in ready {
             let Some((version, updates)) = self.local_changes(doc, kind, &pushed)? else {
                 continue;
@@ -1159,11 +1253,22 @@ impl Core {
             if !pushed.includes_vv(&version) {
                 let update = if encrypted {
                     let Some(sealer) = &sealer else { continue };
+                    let container = self.container_of(doc);
+                    if !sealer.holds(&container) {
+                        later.push(doc);
+                        continue;
+                    }
                     sealer
-                        .seal(&ws, &self.container_of(doc), &doc, kind, &updates, None)
+                        .seal(&ws, &container, &doc, kind, &updates, None)
                         .map_err(|e| Error::Corrupt(e.message))?
-                } else {
+                } else if readable
+                    .as_ref()
+                    .is_some_and(|r| r.is(&doc, || self.container_of(doc)))
+                {
                     updates
+                } else {
+                    // Sealed since it was subscribed to: subscribed to again, that way.
+                    continue;
                 };
                 pushes.push((doc, version, update));
             } else if !session_pushing.contains(&doc) {
@@ -1174,6 +1279,9 @@ impl Core {
         // the log through what it has imported.
         for (doc, kind) in compact {
             let Some(sealer) = &sealer else { break };
+            if !sealer.holds(&self.container_of(doc)) {
+                continue;
+            }
             let through = self.store.sync_state(&doc.to_string())?.server_seq;
             if through == 0 {
                 continue;
@@ -1209,6 +1317,7 @@ impl Core {
         session
             .compact
             .retain(|d| session.subscribed.get(d).is_some_and(|s| !s.ready));
+        session.retry.extend(later);
         for (doc, version, update) in pushes {
             session.next_push += 1;
             let push_id = session.next_push;
@@ -1236,6 +1345,17 @@ impl Core {
         Ok(out)
     }
 
+    /// Whether this device asked for `doc` sealed, and still does. What comes sealed otherwise
+    /// answers what it asked before: encryption was turned off meanwhile, and `doc` was asked for
+    /// again, readable. Taking it would mark the workspace encrypted again, with nothing left to
+    /// show that it isn't.
+    fn asked_sealed(&self, doc: Uuid) -> bool {
+        self.sync
+            .as_ref()
+            .and_then(|s| s.subscribed.get(&doc))
+            .is_some_and(|sub| sub.encrypted)
+    }
+
     /// Keeps who wrote a document's changes, as the server named them, for history.
     fn keep_peers(&mut self, doc: Uuid, peers: &[drusite_proto::PeerAuthor]) {
         if peers.is_empty() {
@@ -1257,15 +1377,25 @@ impl Core {
                     return Ok(Vec::new());
                 };
                 // A workspace that isn't open only goes up: it's fetched when it's opened.
-                if self.is_elsewhere(doc) {
+                if self.is_elsewhere(doc) || self.store.is_elsewhere(&doc.to_string())? {
+                    return Ok(Vec::new());
+                }
+                if u.encrypted && !self.asked_sealed(doc) {
                     return Ok(Vec::new());
                 }
                 let mut out = Vec::new();
                 if u.encrypted {
                     let (entries, more) = self.open_entries(doc, &u)?;
+                    if !u.keys.is_empty() {
+                        self.check_key()?;
+                    }
                     out.extend(more);
                     self.import_entries(doc, &entries)?;
                 } else {
+                    // Nothing in it is signed: only a document that isn't sealed takes it.
+                    if !self.is_readable(doc)? {
+                        return Ok(Vec::new());
+                    }
                     self.import_entries(doc, &u.entries)?;
                 }
                 self.keep_peers(doc, &u.peers);
@@ -1279,6 +1409,29 @@ impl Core {
                 };
                 if self.is_elsewhere(doc) {
                     return Ok(self.other_subscribed(doc, &s)?);
+                }
+                if self.store.is_elsewhere(&doc.to_string())?
+                    || (s.encrypted && !self.asked_sealed(doc))
+                {
+                    return Ok(Vec::new());
+                }
+                if !s.encrypted {
+                    let sealed = self
+                        .sync
+                        .as_ref()
+                        .and_then(|x| x.subscribed.get(&doc))
+                        .is_some_and(|sub| sub.encrypted);
+                    if sealed || !self.is_readable(doc)? {
+                        return self.refuse_readable(doc);
+                    }
+                } else if self.sync.as_ref().is_some_and(|x| x.joining.is_none()) {
+                    let ws = *self.workspace.id().as_uuid();
+                    crate::e2ee::now_sealed(&mut self.store, &ws, &[doc])
+                        .map_err(|e| Error::Corrupt(e.message))?;
+                    if s.created {
+                        crate::e2ee::key_taken(&mut self.store, &doc)
+                            .map_err(|e| Error::Corrupt(e.message))?;
+                    }
                 }
                 self.keep_peers(doc, &s.peers);
                 let key = doc.to_string();
@@ -1464,7 +1617,7 @@ impl Core {
                     return Ok(self.resubscribe_encrypted(doc)?);
                 }
                 if code == ErrorCode::Standard {
-                    return Ok(self.resubscribe_standard(doc)?);
+                    return self.resubscribe_standard(doc);
                 }
                 if is_workspace && code == ErrorCode::NeedsUpdate {
                     return Err(SyncError::Forbidden(e.message));
@@ -1484,13 +1637,45 @@ impl Core {
                 }
                 Ok(Vec::new())
             }
-            Some(Body::KeyWork(w)) => Ok(crate::e2ee::key_work(&mut self.store, &w)
-                .map_err(|e| Error::Corrupt(e.message))?
-                .into_iter()
-                .map(ClientMessage::new)
-                .collect()),
+            Some(Body::KeyWork(w)) => {
+                let ws = *self.workspace.id().as_uuid();
+                let trees: Vec<Uuid> = self
+                    .workspace
+                    .tree_ids()
+                    .iter()
+                    .map(|t| *t.as_uuid())
+                    .collect();
+                Ok(crate::e2ee::key_work(&mut self.store, &ws, &trees, &w)
+                    .map_err(|e| Error::Corrupt(e.message))?
+                    .into_iter()
+                    .map(ClientMessage::new)
+                    .collect())
+            }
+            Some(Body::TurnedOff(t)) => {
+                if let Some(session) = self.sync.as_mut() {
+                    for proof in t.proofs {
+                        if proof.len() <= drusite_e2ee::proof::MAX_LEN
+                            && session.turned_off.len() < MAX_PROOFS
+                            && let Ok(container) = drusite_e2ee::proof::container_of(&proof)
+                        {
+                            session.turned_off.insert(container, proof);
+                        }
+                    }
+                }
+                Ok(Vec::new())
+            }
             Some(Body::Welcome(_) | Body::Pong(_)) | None => Ok(Vec::new()),
         }
+    }
+
+    /// Ends the connection if the server has another key for the open workspace than this device:
+    /// what's sealed with either, the other side can't open.
+    fn check_key(&self) -> Result<(), SyncError> {
+        let ws = *self.workspace.id().as_uuid();
+        if crate::e2ee::is_disputed(&self.store, &ws).map_err(|e| Error::Corrupt(e.message))? {
+            return Err(SyncError::OtherKey);
+        }
+        Ok(())
     }
 
     /// The server has less of an encrypted workspace than it did: it was restored from an older
@@ -1685,17 +1870,17 @@ impl Core {
     fn resubscribe_encrypted(&mut self, doc: Uuid) -> Result<Vec<ClientMessage>> {
         let joining = self.sync.as_ref().and_then(|s| s.joining);
         let ws = joining.unwrap_or(*self.workspace.id().as_uuid());
+        let already =
+            crate::e2ee::is_encrypted(&self.store, &ws).map_err(|e| Error::Corrupt(e.message))?;
         // A document of a workspace being converted, sealed since: subscribed again, sealed.
-        if crate::e2ee::is_standard(&self.store, &doc).map_err(|e| Error::Corrupt(e.message))? {
-            crate::e2ee::set_standard(&mut self.store, &[doc], false)
+        if already && self.is_readable(doc)? {
+            crate::e2ee::now_sealed(&mut self.store, &ws, &[doc])
                 .map_err(|e| Error::Corrupt(e.message))?;
             if let Some(session) = self.sync.as_mut() {
                 session.subscribed.remove(&doc);
             }
             return self.sync_subscribe_missing();
         }
-        let already =
-            crate::e2ee::is_encrypted(&self.store, &ws).map_err(|e| Error::Corrupt(e.message))?;
         crate::e2ee::mark_encrypted(&mut self.store, &ws).map_err(|e| Error::Corrupt(e.message))?;
         if already {
             // Subscribed as encrypted and still refused: nothing more to try now.
@@ -1724,19 +1909,44 @@ impl Core {
         self.sync_subscribe_missing()
     }
 
-    /// The server says a document of an encrypted workspace isn't sealed yet (its workspace is
-    /// being converted, docs/phase11.md §8): subscribe to it again as standard.
-    fn resubscribe_standard(&mut self, doc: Uuid) -> Result<Vec<ClientMessage>> {
-        if crate::e2ee::is_standard(&self.store, &doc).map_err(|e| Error::Corrupt(e.message))? {
+    /// The server says a document of an encrypted workspace isn't sealed there (its workspace is
+    /// being converted, docs/phase11.md §8): subscribe to it again as standard, if that may be.
+    fn resubscribe_standard(&mut self, doc: Uuid) -> Result<Vec<ClientMessage>, SyncError> {
+        let corrupt = |e: crate::api::ApiError| Error::Corrupt(e.message);
+        if self.is_readable(doc)? {
             // Subscribed as standard and still refused: nothing more to try now.
             return Ok(Vec::new());
         }
-        crate::e2ee::set_standard(&mut self.store, &[doc], true)
-            .map_err(|e| Error::Corrupt(e.message))?;
+        let proofs = self.proofs();
+        crate::e2ee::take_proofs(&mut self.store, &proofs).map_err(corrupt)?;
+        let joining = self.sync.as_ref().and_then(|s| s.joining);
+        let may = if let Some(ws) = joining {
+            crate::e2ee::Readable::load(&self.store, &ws)
+                .map_err(corrupt)?
+                .may_be(&doc, &doc, false)
+        } else {
+            let key = doc.to_string();
+            let only_here =
+                self.store.load(&key)?.is_some() && !self.store.sync_state(&key)?.on_server;
+            self.readable()?
+                .may_be(&doc, &self.container_of(doc), only_here)
+        };
+        if !may {
+            return self.refuse_readable(doc);
+        }
+        crate::e2ee::set_standard(&mut self.store, &[doc], true).map_err(corrupt)?;
         if let Some(session) = self.sync.as_mut() {
             session.subscribed.remove(&doc);
         }
-        self.sync_subscribe_missing()
+        Ok(self.sync_subscribe_missing()?)
+    }
+
+    /// The proofs that encryption was turned off the server showed on this connection.
+    fn proofs(&self) -> Vec<Vec<u8>> {
+        self.sync
+            .as_ref()
+            .map(|s| s.turned_off.values().cloned().collect())
+            .unwrap_or_default()
     }
 
     /// Checks and opens an encrypted document's entries (docs/phase11.md §4.2), taking the keys
@@ -1753,8 +1963,16 @@ impl Core {
         let joining = self.sync.as_ref().and_then(|s| s.joining);
         let ws = joining.unwrap_or(*self.workspace.id().as_uuid());
         crate::e2ee::mark_encrypted(&mut self.store, &ws).map_err(|e| Error::Corrupt(e.message))?;
-        let learned = crate::e2ee::accept(&mut self.store, &u.keys, &u.certificates, &u.accounts)
-            .map_err(|e| Error::Corrupt(e.message))?;
+        let proofs = self.proofs();
+        let learned = crate::e2ee::accept(
+            &mut self.store,
+            &ws,
+            &proofs,
+            &u.keys,
+            &u.certificates,
+            &u.accounts,
+        )
+        .map_err(|e| Error::Corrupt(e.message))?;
         if learned {
             // What was held back for want of these may open now.
             self.release_held_back()?;
@@ -1808,6 +2026,10 @@ impl Core {
         }
         crate::e2ee::hold_back(&mut self.store, held_back)
             .map_err(|e| Error::Corrupt(e.message))?;
+        if !opened.is_empty() {
+            crate::e2ee::now_sealed(&mut self.store, &ws, &[doc])
+                .map_err(|e| Error::Corrupt(e.message))?;
+        }
         if let Some(sub) = self.sync.as_mut().and_then(|s| s.subscribed.get_mut(&doc)) {
             for e in &opened {
                 if let Ok(v) = drusite_crdt::blob_version(&e.data) {
@@ -1855,9 +2077,78 @@ impl Core {
         Ok((opened, out))
     }
 
+    /// Imports a server's entries for one document ([`Self::import_all`]). One that can't be
+    /// applied (it touches what never changes, or isn't a Loro update) is left out, and the rest go
+    /// on: whoever may edit one document can't stop the others.
+    fn import_entries(&mut self, doc: Uuid, entries: &[Entry]) -> Result<()> {
+        let refused = match self.import_all(doc, entries) {
+            Err(Error::Document(e)) => e,
+            other => return other,
+        };
+        if self.sync.as_ref().is_some_and(|s| s.joining == Some(doc)) {
+            return Err(refused.into());
+        }
+        self.load_again(doc)?;
+        for entry in entries {
+            match self.import_all(doc, std::slice::from_ref(entry)) {
+                Err(Error::Document(e)) => {
+                    eprintln!("drusite: an update to a document wasn't applied: {e}");
+                    self.quarantined += 1;
+                    self.load_again(doc)?;
+                    self.leave_out(doc, entry)?;
+                }
+                other => other?,
+            }
+        }
+        Ok(())
+    }
+
+    /// An entry this device won't apply: it isn't asked for again, nor missed in a snapshot that
+    /// lacks it. (A page not here yet records nothing, so all of it comes again next time.)
+    fn leave_out(&mut self, doc: Uuid, entry: &Entry) -> Result<()> {
+        let key = doc.to_string();
+        if self.store.load(&key)?.is_some() {
+            let mut state = self.store.sync_state(&key)?;
+            state.server_seq = state.server_seq.max(entry.seq);
+            self.store.set_sync_state(&key, &state)?;
+        }
+        if let Some(sub) = self.sync.as_mut().and_then(|s| s.subscribed.get_mut(&doc)) {
+            sub.held.retain(|(seq, _)| *seq != entry.seq);
+        }
+        Ok(())
+    }
+
+    /// Goes back to `doc` as it was last saved: an import that failed partway leaves a document that
+    /// can't be used.
+    fn load_again(&mut self, doc: Uuid) -> Result<()> {
+        let ws = self.workspace.id();
+        if doc == *ws.as_uuid()
+            || self
+                .workspace
+                .tree_ids()
+                .contains(&WorkspaceId::from_uuid(doc))
+        {
+            let (workspace, at) = self.store.load_workspace(ws)?;
+            self.workspace = workspace;
+            self.workspace_at = at;
+            self.own_peer(&ws.to_string(), self.workspace.peer());
+            self.attach_trees()?;
+            self.search.workspace_changed();
+        } else if self.open.contains_key(&PageId::from_uuid(doc)) {
+            let id = PageId::from_uuid(doc);
+            let (page, at) = self.store.load_page(id)?;
+            self.own_peer(&doc.to_string(), page.peer());
+            if let Some(open) = self.open.get_mut(&id) {
+                open.page = page;
+                open.at = at;
+            }
+        }
+        Ok(())
+    }
+
     /// Imports a server's entries for one document, creating it here if it's new to this
     /// device, and records how far the server is known to be.
-    fn import_entries(&mut self, doc: Uuid, entries: &[Entry]) -> Result<()> {
+    fn import_all(&mut self, doc: Uuid, entries: &[Entry]) -> Result<()> {
         if entries.is_empty() {
             return Ok(());
         }
@@ -1894,7 +2185,7 @@ impl Core {
                     self.store.save_tree(&self.workspace, tree, at)?;
                 }
             } else {
-                self.adopt_tree(&parts)?;
+                self.adopt_tree(tree, &parts)?;
                 state.on_server = true;
             }
             local = self.workspace.tree_version(tree)?;
@@ -1994,21 +2285,17 @@ impl Core {
                     local = page.version();
                     self.store.save_page(&page, &mut at)?;
                 }
+            } else if self.store.is_elsewhere(&key)? {
+                // Another workspace's page, listed in this one's tree: not this one's to have.
+                return Ok(());
             } else if !self.workspace.all_pages().contains(&id) && !self.is_account_document(doc) {
                 // Deleted for good here while its subscription was still open: not brought back.
                 return Ok(());
             } else {
                 // New to this device: made from the server's copy.
-                let page = Page::load_all(&parts).map_err(|e| {
-                    let seqs: Vec<(u64, bool)> =
-                        entries.iter().map(|e| (e.seq, e.snapshot)).collect();
-                    Error::Corrupt(format!("page {id} from the server's entries {seqs:?}: {e}"))
-                })?;
+                let page = Page::load_all(&parts)?;
                 if page.id() != id {
-                    return Err(Error::Corrupt(format!(
-                        "the server sent page {} as {id}",
-                        page.id()
-                    )));
+                    return Err(drusite_crdt::Error::WrongDocument.into());
                 }
                 local = page.version();
                 self.store.create_page(&page)?;
@@ -2098,6 +2385,54 @@ mod tests {
         assert_eq!(pushes(&replies), 0);
         phone.mark_changed(*account.as_uuid());
         assert_eq!(pushes(&phone.sync_outgoing().unwrap()), 0);
+    }
+
+    /// Someone who can edit a shared tree can send a change to what the tree says it is. The
+    /// device refuses it every time it comes, saves nothing of it, and opens again.
+    #[test]
+    fn a_tree_made_out_to_be_another_is_refused_each_time_and_never_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = StoreKey::generate().unwrap();
+        let open = || Core::open(dir.path(), &key, Box::new(|_| {})).unwrap();
+        let entry = |seq, data| Entry {
+            seq,
+            data,
+            ..Entry::default()
+        };
+        let mut other = drusite_crdt::Workspace::create().unwrap();
+        let plan = other.create_page(None, "Plan").unwrap().id();
+        let tree = other.create_tree().unwrap();
+        other.move_to_tree(plan, Some(tree)).unwrap();
+        let whole = other.tree_export_snapshot(tree).unwrap();
+        let bad = {
+            let doc = loro::LoroDoc::new();
+            doc.import(&whole).unwrap();
+            let before = doc.oplog_vv();
+            doc.get_map("meta")
+                .insert("workspace", "not an ID")
+                .unwrap();
+            doc.commit();
+            doc.export(loro::ExportMode::updates(&before)).unwrap()
+        };
+
+        let mut device = open();
+        device.wanted_trees.insert(tree);
+        let doc = *tree.as_uuid();
+        device.import_entries(doc, &[entry(1, whole)]).unwrap();
+        for _ in 0..3 {
+            assert!(device.import_all(doc, &[entry(2, bad.clone())]).is_err());
+            device.save_trees().unwrap();
+        }
+        drop(device);
+        let mut device = open();
+        assert_eq!(device.workspace.tree_ids(), [tree]);
+        assert_eq!(device.workspace.title(plan).unwrap(), "Plan");
+        // What others write goes on arriving.
+        let before = other.tree_version(tree).unwrap();
+        other.set_title(plan, "Plan B").unwrap();
+        let good = other.tree_export_updates(tree, &before).unwrap();
+        device.import_entries(doc, &[entry(3, good)]).unwrap();
+        assert_eq!(device.workspace.title(plan).unwrap(), "Plan B");
     }
 
     /// The server refusing the workspace ends sync, rather than leaving a dead connection.

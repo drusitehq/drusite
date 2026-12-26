@@ -5,7 +5,7 @@
 //! Their API keys are sealed (XChaCha20-Poly1305) with a data key of the account's own, which
 //! is stored only wrapped by the server's key source, as workspace keys are: a database dump
 //! holds ciphertext. A sealed key is bound to its account, its provider's ID and its address, so
-//! it can't be moved to another row, and changing the address drops the key. Keys are opened
+//! it can't be moved to another row, and changing the vendor or the address drops it. Keys are opened
 //! only for the call that needs them, never logged, and never returned: apps see the last four
 //! characters.
 
@@ -20,6 +20,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use super::catalog::ModelInfo;
+use crate::config::Reach;
 use crate::crypto::WorkspaceKey;
 use crate::keys::{KeyError, KeySource};
 
@@ -270,8 +271,8 @@ pub async fn get(
     Ok(row.and_then(from_row))
 }
 
-/// What's saved: `api_key` is `None` to keep the saved key (dropped anyway if the address
-/// changed), `Some("")` to remove it.
+/// What's saved: `api_key` is `None` to keep the saved key (dropped anyway if the vendor or the
+/// address changed), `Some("")` to remove it.
 pub struct Save<'a> {
     pub id: Option<Uuid>,
     pub kind: Kind,
@@ -290,11 +291,11 @@ impl std::fmt::Debug for Save<'_> {
     }
 }
 
-/// A saved provider's address, sealed key and key hint.
-type Saved = (Option<String>, Option<Vec<u8>>, Option<String>);
+/// A saved provider's kind, address, sealed key and key hint.
+type Saved = (String, Option<String>, Option<Vec<u8>>, Option<String>);
 
 /// Creates or changes a provider; returns its ID, and whether a saved key was dropped because
-/// the address changed.
+/// the vendor or the address changed.
 pub async fn save(
     keys: &AccountKeys,
     source: &KeySource,
@@ -305,7 +306,7 @@ pub async fn save(
     let existing: Option<Saved> = match save.id {
         Some(id) => {
             let row = sqlx::query_as(
-                "SELECT base_url, api_key, key_hint FROM ai_providers WHERE user_id = $1 AND id = $2",
+                "SELECT kind, base_url, api_key, key_hint FROM ai_providers WHERE user_id = $1 AND id = $2",
             )
             .bind(user)
             .bind(id)
@@ -319,9 +320,9 @@ pub async fn save(
         None => None,
     };
     let id = save.id.unwrap_or_else(Uuid::now_v7);
-    let moved = existing
-        .as_ref()
-        .is_some_and(|(old, _, _)| old.as_deref() != save.base_url);
+    let moved = existing.as_ref().is_some_and(|(kind, old, _, _)| {
+        *kind != kind_name(save.kind) || old.as_deref() != save.base_url
+    });
     let (sealed, hint, dropped) = match save.api_key {
         Some(k) if k.trim().is_empty() => (None, None, false),
         Some(k) => {
@@ -330,9 +331,9 @@ pub async fn save(
             (Some(sealed), key_hint(&k), false)
         }
         None => match existing {
-            // A key goes only to the address it was saved with.
-            Some((_, Some(_), _)) if moved => (None, None, true),
-            Some((_, sealed, hint)) => (sealed, hint, false),
+            // A key goes only to the vendor and address it was saved with.
+            Some((_, _, Some(_), _)) if moved => (None, None, true),
+            Some((_, _, sealed, hint)) => (sealed, hint, false),
             None => (None, None, false),
         },
     };
@@ -380,11 +381,13 @@ pub async fn set_models(
     Ok(done.rows_affected() > 0)
 }
 
-/// The provider, ready to call, with its key opened for as long as the `Provider` lives.
+/// The provider, ready to call with `http`, with its key opened for as long as the `Provider`
+/// lives. Its address is checked against `reach` again: it may have been saved while the server
+/// allowed more, and an IP address in it never goes through the client's resolver.
 pub async fn open(
     keys: &AccountKeys,
     source: &KeySource,
-    http: &reqwest::Client,
+    (http, reach): (&reqwest::Client, Reach),
     conn: &mut PgConnection,
     user: UserId,
     id: Uuid,
@@ -428,6 +431,9 @@ pub async fn open(
         Ok(b) => b,
         Err(e) => return Ok(Some(Err(e.to_string()))),
     };
+    if let Some(why) = base.as_ref().and_then(|b| super::net::refused(b, reach)) {
+        return Ok(Some(Err(why)));
+    }
     Ok(Some(
         Provider::new(http.clone(), p.kind, base.as_ref(), key)
             .map(|provider| (p, provider))

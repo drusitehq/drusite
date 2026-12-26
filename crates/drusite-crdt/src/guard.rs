@@ -61,3 +61,34 @@ pub(crate) fn import_checked(doc: &loro::LoroDoc, bytes: &[u8]) -> Result<()> {
     }
     Ok(())
 }
+
+/// [`import_checked`], but what is refused leaves nothing behind in `doc`. Kept, it would be taken
+/// for known the next time it came, and be saved with the rest.
+///
+/// Changes that wait in `doc` for others are only seen for what they are when those come. If it's
+/// them that don't belong, they go, and `bytes` is imported without them.
+pub(crate) fn import_or_undo(doc: &mut loro::LoroDoc, bytes: &[u8]) -> Result<()> {
+    let (at, before) = (doc.oplog_frontiers(), doc.oplog_vv());
+    let waiting = doc.export_pending_updates()?.is_some();
+    let result = import_checked(doc, bytes);
+    if result.is_ok() || doc.oplog_vv() == before {
+        return result;
+    }
+    let undo = |doc: &mut loro::LoroDoc| {
+        let clean = doc.fork_at(&at)?;
+        crate::history::configure_workspace(&clean);
+        // Its next changes go on from this device's last, which are in the copy.
+        clean.set_peer_id(doc.peer_id())?;
+        *doc = clean;
+        Ok::<_, Error>(())
+    };
+    undo(doc)?;
+    if !waiting {
+        return result;
+    }
+    let again = import_checked(doc, bytes);
+    if again.is_err() && doc.oplog_vv() != before {
+        undo(doc)?;
+    }
+    again
+}

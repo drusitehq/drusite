@@ -161,6 +161,52 @@ fn changes_to_an_entry_are_found_among_the_workspaces() {
 }
 
 #[test]
+fn a_private_pages_named_versions_are_only_in_its_tree() {
+    let mut ws = Workspace::create().unwrap();
+    let page = ws.create_page(None, "Mine").unwrap().id();
+    let named = |name: &str| NamedVersion {
+        id: String::new(),
+        name: name.into(),
+        version: "AA.BB".into(),
+        by: "me@example.com".into(),
+        at: 10,
+    };
+    let names = |ws: &Workspace| -> Vec<String> {
+        let mut names: Vec<String> = ws
+            .named_versions(page)
+            .unwrap()
+            .into_iter()
+            .map(|v| v.name)
+            .collect();
+        names.sort();
+        names
+    };
+    ws.name_version(page, "v1", Some(&named("Before"))).unwrap();
+    // Moved to a private tree, its names go with it, and new ones are made there.
+    let tree = ws.create_tree().unwrap();
+    ws.move_to_tree(page, Some(tree)).unwrap();
+    let before = ws.version();
+    ws.name_version(page, "v2", Some(&named("Secret plan")))
+        .unwrap();
+    assert_eq!(ws.version(), before, "nothing in what everyone has");
+    assert_eq!(names(&ws), ["Before", "Secret plan"]);
+    let everyones = Workspace::load(&ws.export_snapshot().unwrap()).unwrap();
+    assert!(everyones.named_versions(page).unwrap().is_empty());
+    // They're saved with the tree, and taken away there.
+    let mut again = everyones;
+    again
+        .attach_tree(tree, &[&ws.tree_export_snapshot(tree).unwrap()])
+        .unwrap();
+    assert_eq!(names(&again), ["Before", "Secret plan"]);
+    again.name_version(page, "v1", None).unwrap();
+    assert_eq!(names(&again), ["Secret plan"]);
+    // Back to everyone, and so are they.
+    ws.move_to_tree(page, None).unwrap();
+    let everyones = Workspace::load(&ws.export_snapshot().unwrap()).unwrap();
+    assert_eq!(names(&everyones), ["Before", "Secret plan"]);
+}
+
+#[test]
 fn named_versions_are_kept_beside_the_page() {
     let mut ws = Workspace::create().unwrap();
     let page = ws.create_page(None, "A").unwrap().id();

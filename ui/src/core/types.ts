@@ -697,11 +697,12 @@ resetFrom?: number | null } |
 { type: "openServerAgentCalls"; items: string } | 
 /**
  *  Undoes an agent's call through the server in an end-to-end encrypted workspace, here
- *  (the server can't): `effects` is the call's, as the server lists it. The undo syncs like
- *  any edit. Answered with [`Response::Done`]; then the UI tells the server
- *  (`POST ws/agent-activity/<id>/undone`).
+ *  (the server can't): `id`, `sealed_summary` and `effects` are the call's, as the server
+ *  lists it. Refused unless what it says was changed was changed when that call was made.
+ *  The undo syncs like any edit. Answered with [`Response::Done`]; then the UI tells the
+ *  server (`POST ws/agent-activity/<id>/undone`).
  */
-{ type: "undoSealedAgentCall"; tool: string; effects: string } | 
+{ type: "undoSealedAgentCall"; id: string; sealedSummary: string | null; effects: string } | 
 /**
  *  Moves a page in an end-to-end encrypted workspace (Private, Shared, or back to the
  *  workspace), done by this device since the server can't. Answered with
@@ -720,7 +721,12 @@ everyone: string | null } |
  *  Accepts someone's changed keys, and marks their safety code verified or not. Answered
  *  with [`Response::Done`].
  */
-{ type: "e2eeTrust"; user: string; verified: boolean } | 
+{ type: "e2eeTrust"; user: string; verified: boolean; 
+/**
+ *  The code the person was shown. Refused if it isn't theirs any more: their keys changed
+ *  since.
+ */
+code: string } | 
 /**  Whether a word is on the recovery key's list. Answered with [`Response::E2eeWord`]. */
 { type: "e2eeCheckWord"; word: string } | 
 /**

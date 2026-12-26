@@ -1320,6 +1320,7 @@
  "The quick brown fox jumps over the lazy dog.": "తెలుగు అక్షరాలు అందంగా, స్పష్టంగా కనిపిస్తాయి.",
  "The recording couldn't be saved.": "రికార్డింగ్ సేవ్ కాలేదు.",
  "The server can't read this workspace, but it can see which pages are opened, and when.": "సర్వర్ ఈ వర్క్‌స్పేస్‌ను చదవలేదు, కానీ ఏ పేజీలు ఎప్పుడు తెరవబడ్డాయో చూడగలదు.",
+ "The server sent something that isn't a plain web address and token, so it isn't shown: pasted in a terminal, it could run commands. Ask whoever runs the server.": "సర్వర్ సాధారణ వెబ్ చిరునామా, టోకెన్ కానిదేదో పంపింది, కాబట్టి దాన్ని చూపడం లేదు: టెర్మినల్‌లో పేస్ట్ చేస్తే అది కమాండ్‌లను రన్ చేయగలదు. సర్వర్‌ను నడిపేవారిని అడగండి.",
  "The server this device syncs your notes with.": "ఈ పరికరం మీ నోట్స్‌ను సింక్ చేసే సర్వర్.",
  "The server's list couldn't be read: {problem}": "సర్వర్ జాబితాను చదవలేకపోయింది: {problem}",
  "The server's models": "సర్వర్ మోడళ్లు",

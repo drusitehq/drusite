@@ -12,14 +12,17 @@
 //! drops what it no longer needs.
 //!
 //! - `GET /api/v1/workspaces/{ws}/encryption`: where it's up to.
-//! - `POST /api/v1/workspaces/{ws}/encryption` `{to, keys}`: an owner starts it.
-//! - `POST /api/v1/workspaces/{ws}/encryption/documents` `{docs}`: a device's converted
+//! - `POST /api/v1/workspaces/{ws}/encryption` `{to, keys, proof}`: an owner starts it. Turning
+//!   it off takes a proof, which the other devices check before they go along (`e2ee_turned_off`).
+//! - `POST /api/v1/workspaces/{ws}/encryption/documents` `{docs, proofs}`: a device's converted
 //!   documents.
 
 use axum::Json;
 use axum::Router;
 use axum::extract::{Path, State};
 use axum::routing::{get, post};
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use drusite_e2ee::entry::EntryKind;
 use drusite_model::{UserId, WorkspaceId};
 use drusite_proto::DocKind;
@@ -106,6 +109,68 @@ struct Status {
     without_keys: Vec<Waiting>,
     /// Agents connected through this server's `/mcp` that can reach it (they lose it).
     agents: Vec<Waiting>,
+    /// In an encrypted workspace, the asker's own Ask chats the server still keeps from before:
+    /// their device moves them into their sealed document, whenever it next looks.
+    chats_left: i64,
+    /// Shows a device that someone with the workspace's key turned encryption off, once they did.
+    proof: Option<String>,
+    /// This server passes such proofs on.
+    passes_proofs: bool,
+}
+
+/// Keeps the proofs a device made that encryption of `ws` was turned off, each for the workspace or
+/// a restricted tree of it. Only their form is checked: the server has no key to check more.
+async fn keep_proofs(conn: &mut PgConnection, ws: Uuid, proofs: &[B64]) -> Result<(), AuthError> {
+    let bad = || AuthError::bad("bad_proof", "that isn't a proof for this workspace");
+    for p in proofs {
+        if p.0.len() > drusite_e2ee::proof::MAX_LEN {
+            return Err(bad());
+        }
+        let container = drusite_e2ee::proof::container_of(&p.0)
+            .map(Uuid::from_bytes)
+            .map_err(|_| bad())?;
+        let kept = sqlx::query(
+            "INSERT INTO e2ee_turned_off (container, workspace_id, proof)
+             SELECT $2, $1, $3
+             WHERE $2 = $1 OR EXISTS (SELECT 1 FROM documents
+                                      WHERE id = $2 AND workspace_id = $1 AND kind = 'tree')
+             ON CONFLICT (container) DO UPDATE SET proof = excluded.proof, made_at = now()
+                 WHERE e2ee_turned_off.workspace_id = excluded.workspace_id",
+        )
+        .bind(ws)
+        .bind(container)
+        .bind(&p.0)
+        .execute(&mut *conn)
+        .await
+        .map_err(internal)?;
+        if kept.rows_affected() == 0 {
+            return Err(bad());
+        }
+    }
+    Ok(())
+}
+
+/// The proof kept for `container`, if encryption was ever turned off there.
+pub(crate) async fn proof_for(
+    conn: &mut PgConnection,
+    container: Uuid,
+) -> Result<Option<Vec<u8>>, sqlx::Error> {
+    sqlx::query_scalar("SELECT proof FROM e2ee_turned_off WHERE container = $1")
+        .bind(container)
+        .fetch_optional(&mut *conn)
+        .await
+}
+
+/// The proofs kept for `ws` that the person asking has the key to check: the workspace's, for a
+/// member, and those of the trees they have (by row-level security).
+pub(crate) async fn proofs_of(
+    conn: &mut PgConnection,
+    ws: Uuid,
+) -> Result<Vec<Vec<u8>>, sqlx::Error> {
+    sqlx::query_scalar("SELECT proof FROM e2ee_turned_off WHERE workspace_id = $1")
+        .bind(ws)
+        .fetch_all(&mut *conn)
+        .await
 }
 
 async fn status(
@@ -144,6 +209,16 @@ async fn status(
     .fetch_one(&mut *tx)
     .await
     .map_err(internal)?;
+    let chats_left: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ask_conversations
+         WHERE workspace_id = $1 AND user_id = $2 AND $3",
+    )
+    .bind(ws)
+    .bind(auth.user.as_uuid())
+    .bind(target)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(internal)?;
     let without_keys: Vec<(Uuid, Option<String>, String)> = sqlx::query_as(
         "SELECT u.id, u.display_name, u.email FROM workspace_members m JOIN users u ON u.id = m.user_id
          WHERE m.workspace_id = $1
@@ -166,8 +241,15 @@ async fn status(
     .fetch_all(&mut *tx)
     .await
     .map_err(internal)?;
+    let proof = if !encrypted || converting.as_deref() == Some("decrypting") {
+        proof_for(&mut tx, ws).await.map_err(internal)?
+    } else {
+        None
+    };
     tx.commit().await.map_err(internal)?;
     Ok(Json(Status {
+        proof: proof.map(|p| URL_SAFE_NO_PAD.encode(p)),
+        passes_proofs: true,
         encryption: if encrypted { "encrypted" } else { "standard" },
         converting,
         documents: counts.0,
@@ -187,6 +269,7 @@ async fn status(
             .into_iter()
             .map(|(user, name)| Waiting { user, name })
             .collect(),
+        chats_left,
     }))
 }
 
@@ -195,6 +278,8 @@ struct Start {
     to: To,
     /// Turning it on: the workspace's first key, wrapped to the owner who starts it.
     keys: Vec<drusite_proto::ContainerKey>,
+    /// Turning it off: what shows the other devices that someone with the key did.
+    proof: Option<B64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -227,6 +312,7 @@ async fn start(
                 user: Vec::new(),
             })
             .collect(),
+        proof: serde_json::from_value(body["proof"].clone()).unwrap_or_default(),
     };
     if !state.config().e2ee.enabled {
         return Err(AuthError::Forbidden(
@@ -247,6 +333,17 @@ async fn start(
             "only the workspace's owners can change its encryption",
         ));
     }
+    let proof = match (body.to, &body.proof) {
+        (To::Encrypted, _) => &[][..],
+        (To::Standard, Some(p)) => std::slice::from_ref(p),
+        // An app from before 0.14: the other devices would stay as they are, and stop syncing.
+        (To::Standard, None) => {
+            return Err(AuthError::bad(
+                "update_app",
+                "Update Drusite on this device to turn off end-to-end encryption",
+            ));
+        }
+    };
     let mut tx = state.db().as_system().await.map_err(internal)?;
     // Locked, so a group can't be mapped between the check below and the conversion.
     crate::groups::lock_workspaces(&mut tx, &[ws])
@@ -299,7 +396,15 @@ async fn start(
                 .await
                 .map_err(internal)?;
         }
+        // Started by an app from before proofs, or made again: the devices waiting for one go on.
+        (To::Standard, true, Some("decrypting")) => {}
         (To::Encrypted, true, Some("decrypting")) => {
+            // The same keys go on, so the proof made with them no longer holds.
+            sqlx::query("DELETE FROM e2ee_turned_off WHERE workspace_id = $1")
+                .bind(ws)
+                .execute(&mut *tx)
+                .await
+                .map_err(internal)?;
             sqlx::query("UPDATE workspaces SET converting = 'encrypting' WHERE id = $1")
                 .bind(ws)
                 .execute(&mut *tx)
@@ -313,6 +418,24 @@ async fn start(
             ));
         }
     }
+    if body.to == To::Standard {
+        // One made encrypted never had a key of the server's, which its documents are kept under now.
+        let has_key: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM workspace_keys WHERE workspace_id = $1)",
+        )
+        .bind(ws)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(internal)?;
+        if !has_key {
+            state
+                .keys()
+                .create(&mut tx, WorkspaceId::from_uuid(ws))
+                .await
+                .map_err(internal)?;
+        }
+    }
+    keep_proofs(&mut tx, ws, proof).await?;
     tx.commit().await.map_err(internal)?;
     tracing::info!(%ws, to = ?body.to, "workspace conversion started");
     crate::sync::keywork::nudge(&state, ws).await;
@@ -348,6 +471,9 @@ struct Converted {
 #[derive(Debug, Deserialize)]
 struct Batch {
     docs: Vec<Converted>,
+    /// Turning it off: the proof made with the keys of these documents' containers.
+    #[serde(default)]
+    proofs: Vec<B64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -407,7 +533,7 @@ async fn documents(
             "this sign-in can't change notes",
         ));
     }
-    if batch.docs.len() > 100 {
+    if batch.docs.len() > 100 || batch.proofs.len() > 101 {
         return Err(AuthError::bad("too_many", "at most 100 documents at once"));
     }
     let (role, _) = crate::access::standing(&state, auth.user, ws).await?;
@@ -426,6 +552,8 @@ async fn documents(
             ));
         }
     };
+    // Whoever may rewrite something here may say so for it, and nothing else (checked below).
+    let mut proofs = Vec::new();
     let mut done = Vec::new();
     let mut stale = Vec::new();
     let mut rekey = Vec::new();
@@ -532,6 +660,15 @@ async fn documents(
             }
             switch(&mut tx, ws, c.doc, head, &bytes.0, auth.grant.0, true).await?;
         } else {
+            // The proof for the container it's in goes with the document.
+            let container = if kind == DocKind::Tree {
+                c.doc
+            } else {
+                tree.unwrap_or(ws)
+            };
+            if !proofs.contains(&container) {
+                proofs.push(container);
+            }
             let (Some(plain), Some(through)) = (&c.plain, c.through_seq) else {
                 return Err(AuthError::bad(
                     "no_snapshot",
@@ -542,9 +679,10 @@ async fn documents(
                 stale.push(c.doc);
                 continue;
             }
-            // Readable again: the server seals it with its own key, as any standard document.
+            // Readable again: the server seals it with its own key, as any standard document. It's
+            // everyone's changes, whoever converts it.
             switch(&mut tx, ws, c.doc, head, &[], auth.grant.0, false).await?;
-            crate::sync::store::append_as(
+            crate::sync::store::append_converted(
                 &state,
                 &mut tx,
                 auth.user,
@@ -552,13 +690,21 @@ async fn documents(
                 c.doc,
                 ws,
                 &plain.0,
-                None,
             )
             .await
             .map_err(doc)?;
         }
         done.push(c.doc);
     }
+    let given: Vec<B64> = batch
+        .proofs
+        .into_iter()
+        .filter(|p| {
+            drusite_e2ee::proof::container_of(&p.0)
+                .is_ok_and(|c| proofs.contains(&Uuid::from_bytes(c)))
+        })
+        .collect();
+    keep_proofs(&mut tx, ws, &given).await?;
     let finished = finish(&state, &mut tx, ws, encrypting).await?;
     tx.commit().await.map_err(internal)?;
     if !done.is_empty() {
@@ -662,7 +808,8 @@ async fn finish(
     }
     if encrypting {
         // Nothing here is readable now: what the server kept to read it goes. Each person's Ask
-        // chats stay until their own device moves them into their sealed document (§6.3).
+        // chats stay until their own device moves them into their sealed document (§6.3), however
+        // long it's away: `status` goes on saying there are some.
         for q in [
             "DELETE FROM search_blocks WHERE workspace_id = $1",
             "DELETE FROM search_embeddings WHERE workspace_id = $1",

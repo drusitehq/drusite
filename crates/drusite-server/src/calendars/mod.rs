@@ -23,13 +23,14 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
-use axum::response::{Html, IntoResponse, Response};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{delete, get, patch, post};
 use axum::{Json, Router};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use drusite_model::UserId;
+use futures_util::StreamExt as _;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -39,9 +40,10 @@ use url::Url;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+use crate::ai::net::Outbound;
 use crate::app::AppState;
 use crate::ask::AskError;
-use crate::auth::Authenticated;
+use crate::auth::{Authenticated, oauth, session, web};
 use providers::{Event, Found, ProviderError};
 
 /// The most connections one account keeps.
@@ -50,6 +52,9 @@ const MAX_ACCOUNTS: i64 = 20;
 const PENDING_MINUTES: i32 = 15;
 /// How long fetched events are kept in memory.
 const FRESH: Duration = Duration::from_secs(60);
+/// The most ranges kept for one person, and the most events in one that's kept.
+const MAX_FRESH: usize = 8;
+const MAX_FRESH_EVENTS: usize = 5_000;
 /// The longest range a device may ask for, in days.
 const MAX_DAYS: i64 = 62;
 
@@ -61,7 +66,7 @@ type FreshEvents = HashMap<(Uuid, String), (Instant, Arc<Fetched>)>;
 #[derive(Debug)]
 pub struct CalendarState {
     /// For CalDAV servers and feeds: within `[calendars] reach`.
-    pub http: reqwest::Client,
+    pub http: Outbound,
     /// For Google and Microsoft.
     pub api: reqwest::Client,
     tokens: Mutex<Tokens>,
@@ -104,22 +109,9 @@ impl CalendarState {
     pub fn from_config(config: &crate::config::Config) -> Self {
         let reach = config.calendars.reach;
         let agent = concat!("Drusite/", env!("CARGO_PKG_VERSION"));
-        let http = reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(30))
-            // A redirect is followed only to an address the reach allows.
-            .redirect(reqwest::redirect::Policy::custom(move |attempt| {
-                if attempt.previous().len() >= 5 {
-                    attempt.error("too many redirects")
-                } else if let Some(why) = crate::ai::net::refused(attempt.url(), reach) {
-                    attempt.error(why)
-                } else {
-                    attempt.follow()
-                }
-            }))
-            .user_agent(agent)
-            .build()
-            .unwrap_or_default();
+        // Never another client instead: it would go anywhere.
+        let http = Outbound::new(reach, agent)
+            .expect("the calendars' HTTP client is made of fixed settings");
         let api = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(30))
@@ -145,6 +137,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/calendars/events", get(events))
         .route("/api/v1/calendars/oauth/callback", get(oauth_callback))
         .route("/api/v1/calendars/oauth/{provider}", post(oauth_start))
+        .route("/api/v1/calendars/oauth/go/{id}", get(oauth_go))
         .route("/api/v1/calendars/caldav", post(add_caldav))
         .route("/api/v1/calendars/feed", post(add_feed))
         .route("/api/v1/calendars/nextcloud", post(nextcloud_start))
@@ -392,10 +385,8 @@ fn checked_url(state: &AppState, typed: &str) -> Result<Url, AskError> {
             "The address starts with https://.".to_owned(),
         ));
     }
-    if let Some(why) = crate::ai::net::refused(&url, state.config().calendars.reach) {
-        return Err(AskError::Invalid(format!(
-            "{why}. The server's admin can allow private addresses with [calendars] reach = \"any\"."
-        )));
+    if crate::ai::net::refused(&url, state.config().calendars.reach).is_some() {
+        return Err(AskError::Invalid(providers::OUT_OF_REACH.to_owned()));
     }
     Ok(url)
 }
@@ -528,6 +519,12 @@ async fn nextcloud_start(
         .await
         .map_err(provider_error)?;
     let endpoint = checked_url(&state, &flow.poll.endpoint)?;
+    // The app opens this one.
+    if !Url::parse(&flow.login).is_ok_and(|u| matches!(u.scheme(), "https" | "http")) {
+        return Err(AskError::Invalid(
+            "That doesn't look like a Nextcloud.".to_owned(),
+        ));
+    }
     let user = *auth.user.as_uuid();
     let id = Uuid::now_v7();
     let mut tx = state.db().as_user(auth.user).await?;
@@ -564,6 +561,9 @@ async fn nextcloud_poll(
     Path(flow): Path<Uuid>,
 ) -> Result<Json<serde_json::Value>, AskError> {
     on(&state)?;
+    if !auth.can_write() {
+        return Err(AskError::Forbidden);
+    }
     let user = *auth.user.as_uuid();
     let mut tx = state.db().as_user(auth.user).await?;
     let row: Option<(Option<String>, Option<String>, Vec<u8>)> = sqlx::query_as(
@@ -594,7 +594,12 @@ async fn nextcloud_poll(
         return Ok(Json(json!({ "done": false })));
     };
     let done_password = Zeroizing::new(done.app_password);
-    let base = checked_url(&state, &done.server).or_else(|_| checked_url(&state, &url))?;
+    // The address Nextcloud calls itself, if the app password may go there; else the one given.
+    let given = checked_url(&state, &url)?;
+    let base = checked_url(&state, &done.server)
+        .ok()
+        .filter(|named| providers::same_service(&given, named))
+        .unwrap_or(given);
     let dav = providers::nextcloud_dav(&base).map_err(provider_error)?;
     let found = providers::Dav {
         http: &state.calendars().http,
@@ -717,7 +722,8 @@ fn app<'a>(state: &'a AppState, provider: &str) -> Result<OAuthApp<'a>, AskError
     }
 }
 
-/// `POST /api/v1/calendars/oauth/{google|microsoft}`: where to send the browser to sign in.
+/// `POST /api/v1/calendars/oauth/{google|microsoft}`: where to send the browser to sign in: first
+/// to this server ([`oauth_go`]), which sends it on.
 async fn oauth_start(
     State(state): State<AppState>,
     auth: Authenticated,
@@ -727,11 +733,8 @@ async fn oauth_start(
     if !auth.can_write() {
         return Err(AskError::Forbidden);
     }
-    let app = app(&state, &provider)?;
-    let mut raw = [0u8; 32];
-    getrandom::fill(&mut raw).map_err(|e| AskError::Internal(anyhow::anyhow!("{e}")))?;
-    let verifier = Zeroizing::new(URL_SAFE_NO_PAD.encode(raw));
-    let challenge = URL_SAFE_NO_PAD.encode(sha2::Sha256::digest(verifier.as_bytes()));
+    app(&state, &provider)?;
+    let verifier = random_text().map_err(AskError::Internal)?;
     let state_id = Uuid::now_v7();
     let user = *auth.user.as_uuid();
     let mut tx = state.db().as_user(auth.user).await?;
@@ -745,13 +748,142 @@ async fn oauth_start(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    let base = state.config().public_url.as_str().trim_end_matches('/');
+    Ok(Json(
+        json!({ "url": format!("{base}{}", go_path(state_id)) }),
+    ))
+}
+
+fn random_text() -> anyhow::Result<Zeroizing<String>> {
+    let mut raw = [0u8; 32];
+    getrandom::fill(&mut raw).map_err(|e| anyhow::anyhow!("{e}"))?;
+    Ok(Zeroizing::new(URL_SAFE_NO_PAD.encode(raw)))
+}
+
+/// Where the browser starts connecting a calendar.
+fn go_path(id: Uuid) -> String {
+    format!("{OAUTH_PATH}/go/{id}")
+}
+
+const OAUTH_PATH: &str = "/api/v1/calendars/oauth";
+const BINDING_COOKIE: &str = "drusite_calendar";
+const WRONG_BROWSER: &str = "Finish connecting the calendar in the browser you started in: go back \
+     to Drusite and connect it again.";
+const EXPIRED: &str =
+    "That sign-in has expired or was used already. Connect the calendar again from Drusite.";
+
+/// `GET /api/v1/calendars/oauth/go/{id}`: the browser on its way to Google or Microsoft.
+///
+/// Whoever agrees there gives their calendar to the account that asked for it, so it has to be
+/// the same person: the browser must be signed in to that account (it's sent to sign in if it
+/// isn't), and gets a cookie the answer is checked against. A link to here, or to the provider,
+/// sent to someone else gets them no further.
+async fn oauth_go(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Response {
+    match go(&state, &headers, id).await {
+        Ok(response) => response,
+        Err(message) => page(StatusCode::BAD_REQUEST, "Calendar not connected", &message),
+    }
+}
+
+async fn go(state: &AppState, headers: &HeaderMap, id: Uuid) -> Result<Response, String> {
+    on(state).map_err(|e| e.to_string())?;
+    let mut tx = state.db().as_system().await.map_err(|e| internal(&e))?;
+    let row: Option<(Uuid, String, Vec<u8>)> = sqlx::query_as(
+        "SELECT user_id, kind, secret FROM calendar_pending
+         WHERE id = $1 AND kind IN ('google', 'microsoft')
+           AND created_at > now() - make_interval(mins => $2)",
+    )
+    .bind(id)
+    .bind(PENDING_MINUTES)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|e| internal(&e))?;
+    tx.commit().await.map_err(|e| internal(&e))?;
+    let (user, provider, sealed) = row.ok_or_else(|| EXPIRED.to_owned())?;
+    let user_id = UserId::from_uuid(user);
+    if !web::signed_in_as(state, headers, user_id)
+        .await
+        .map_err(|e| internal(&e))?
+    {
+        let sign_in = oauth::sign_in_then(state, &go_path(id), "Drusite to connect a calendar")
+            .await
+            .map_err(|e| internal(&e))?;
+        if session::current(state, headers)
+            .await
+            .map_err(|e| internal(&e))?
+            .is_none()
+        {
+            return Ok(Redirect::to(&sign_in).into_response());
+        }
+        let message = format!(
+            "This browser is signed in to another Drusite account than the one that asked to \
+             connect a calendar. If that was you, <a href=\"{sign_in}\">sign in to that \
+             account</a>. If someone sent you here, close this page."
+        );
+        return Ok((
+            StatusCode::FORBIDDEN,
+            crate::auth::pages::security_headers(),
+            Html(crate::auth::pages::message_page_html(
+                "Another account",
+                &message,
+            )),
+        )
+            .into_response());
+    }
+    let binding = random_text().map_err(|e| internal(&e))?;
+    let mut tx = state
+        .db()
+        .as_user(user_id)
+        .await
+        .map_err(|e| internal(&e))?;
+    let verifier = open(state, &mut tx, user, &provider, id, &sealed)
+        .await
+        .map_err(|e| internal(&e))?;
+    sqlx::query("UPDATE calendar_pending SET binding = $2 WHERE id = $1")
+        .bind(id)
+        .bind(blake3::hash(binding.as_bytes()).as_bytes().as_slice())
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| internal(&e))?;
+    tx.commit().await.map_err(|e| internal(&e))?;
+    let url = provider_url(state, &provider, id, &verifier).map_err(|e| e.to_string())?;
+    let cookie = session::cookie(
+        state,
+        BINDING_COOKIE,
+        &binding,
+        OAUTH_PATH,
+        i64::from(PENDING_MINUTES) * 60,
+    );
+    Ok((
+        [
+            (header::SET_COOKIE, cookie),
+            (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
+        ],
+        Redirect::to(url.as_str()),
+    )
+        .into_response())
+}
+
+/// The provider's sign-in page, for the connection `id`.
+fn provider_url(
+    state: &AppState,
+    provider: &str,
+    id: Uuid,
+    verifier: &str,
+) -> Result<Url, AskError> {
+    let app = app(state, provider)?;
+    let challenge = URL_SAFE_NO_PAD.encode(sha2::Sha256::digest(verifier.as_bytes()));
     let mut url = Url::parse(&app.authorize).map_err(|e| AskError::Internal(e.into()))?;
     url.query_pairs_mut()
         .append_pair("client_id", app.client_id)
-        .append_pair("redirect_uri", &redirect_uri(&state))
+        .append_pair("redirect_uri", &redirect_uri(state))
         .append_pair("response_type", "code")
         .append_pair("scope", app.scope)
-        .append_pair("state", &state_id.to_string())
+        .append_pair("state", &id.to_string())
         .append_pair("code_challenge", &challenge)
         .append_pair("code_challenge_method", "S256");
     if provider == "google" {
@@ -762,7 +894,7 @@ async fn oauth_start(
         url.query_pairs_mut()
             .append_pair("prompt", "select_account");
     }
-    Ok(Json(json!({ "url": url.as_str() })))
+    Ok(url)
 }
 
 #[derive(Deserialize)]
@@ -790,10 +922,16 @@ fn page(status: StatusCode, title: &str, message: &str) -> Response {
         .into_response()
 }
 
-/// `GET /api/v1/calendars/oauth/callback`: the browser back from Google or Microsoft. It carries
-/// no Drusite sign-in; the `state` (single use, 15 minutes) says whose it is.
-async fn oauth_callback(State(state): State<AppState>, Query(q): Query<Callback>) -> Response {
-    match finish_oauth(&state, q).await {
+/// `GET /api/v1/calendars/oauth/callback`: the browser back from Google or Microsoft. The `state`
+/// (single use, 15 minutes) says whose it is, and the cookie from [`oauth_go`] that it's their
+/// browser.
+async fn oauth_callback(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<Callback>,
+) -> Response {
+    let binding = session::read_cookie(&headers, BINDING_COOKIE);
+    match finish_oauth(&state, binding, q).await {
         Ok(name) => page(
             StatusCode::OK,
             "Calendar connected",
@@ -810,7 +948,11 @@ fn internal(e: &dyn std::fmt::Display) -> String {
     "Something went wrong on the server; try again.".to_owned()
 }
 
-async fn finish_oauth(state: &AppState, q: Callback) -> Result<String, String> {
+async fn finish_oauth(
+    state: &AppState,
+    binding: Option<&str>,
+    q: Callback,
+) -> Result<String, String> {
     if let Some(e) = q.error {
         return Err(match e.as_str() {
             "access_denied" => "You didn't allow Drusite to read the calendar. Connect it again \
@@ -822,29 +964,38 @@ async fn finish_oauth(state: &AppState, q: Callback) -> Result<String, String> {
             ),
         });
     }
-    let expired = || {
-        "That sign-in has expired or was used already. Connect the calendar again from Drusite."
-            .to_owned()
-    };
+    let expired = || EXPIRED.to_owned();
     let pending: Uuid = q
         .state
         .as_deref()
         .and_then(|s| s.parse().ok())
         .ok_or_else(expired)?;
     let code = q.code.ok_or_else(expired)?;
-    // Whose it is (and used up), then the rest as them.
+    // Whose it is (and used up, but not by another browser), then the rest as them.
+    let binding = binding.ok_or(WRONG_BROWSER)?;
     let mut tx = state.db().as_system().await.map_err(|e| internal(&e))?;
-    let row: Option<(Uuid, String, Vec<u8>)> = sqlx::query_as(
+    type Waiting = (Uuid, String, Vec<u8>, Option<Vec<u8>>);
+    let row: Option<Waiting> = sqlx::query_as(
         "DELETE FROM calendar_pending WHERE id = $1 AND kind IN ('google', 'microsoft')
-         AND created_at > now() - make_interval(mins => $2) RETURNING user_id, kind, secret",
+         AND created_at > now() - make_interval(mins => $2)
+         RETURNING user_id, kind, secret, binding",
     )
     .bind(pending)
     .bind(PENDING_MINUTES)
     .fetch_optional(&mut *tx)
     .await
     .map_err(|e| internal(&e))?;
+    let (user, provider, sealed, bound) = row.ok_or_else(expired)?;
+    let given = blake3::hash(binding.as_bytes());
+    if !bound.is_some_and(|b| {
+        bool::from(subtle::ConstantTimeEq::ct_eq(
+            b.as_slice(),
+            given.as_bytes().as_slice(),
+        ))
+    }) {
+        return Err(WRONG_BROWSER.to_owned());
+    }
     tx.commit().await.map_err(|e| internal(&e))?;
-    let (user, provider, sealed) = row.ok_or_else(expired)?;
     let user_id = UserId::from_uuid(user);
     let mut tx = state
         .db()
@@ -882,7 +1033,7 @@ async fn finish_oauth(state: &AppState, q: Callback) -> Result<String, String> {
                 .to_owned(),
         );
     }
-    let token: TokenAnswer = answer.json().await.map_err(|e| internal(&e))?;
+    let token: TokenAnswer = providers::json(answer).await.map_err(|e| internal(&e))?;
     let access = Zeroizing::new(token.access_token);
     let refresh = Zeroizing::new(token.refresh_token.ok_or_else(|| {
         "The provider gave no lasting sign-in; connect the calendar again.".to_owned()
@@ -963,7 +1114,7 @@ async fn access_token(
         .form(&form)
         .send()
         .await
-        .map_err(|e| ProviderError::Failed(format!("the sign-in server didn't answer: {e}")))?;
+        .map_err(|e| providers::no_answer("The sign-in server", &e))?;
     if matches!(
         r.status(),
         StatusCode::BAD_REQUEST | StatusCode::UNAUTHORIZED
@@ -978,10 +1129,7 @@ async fn access_token(
             r.status()
         )));
     }
-    let t: TokenAnswer = r
-        .json()
-        .await
-        .map_err(|e| ProviderError::Failed(e.to_string()))?;
+    let t: TokenAnswer = providers::json(r).await?;
     let token = Zeroizing::new(t.access_token);
     let until =
         Instant::now() + Duration::from_secs(t.expires_in.unwrap_or(1800).saturating_sub(60));
@@ -1047,9 +1195,16 @@ async fn events(
         }
     }
     let connections = load(&state, auth.user).await?;
-    let results =
-        futures_util::future::join_all(connections.iter().map(|c| fetch(&state, c, from, to)))
-            .await;
+    // A few at once: each may hold a long answer.
+    let budget = Arc::new(ical::Budget::default());
+    let fetching: Vec<_> = connections
+        .iter()
+        .map(|c| fetch(&state, c, from, to, &budget))
+        .collect();
+    let results: Vec<_> = futures_util::stream::iter(fetching)
+        .buffered(4)
+        .collect()
+        .await;
     let mut shown = Vec::new();
     let mut problems = Vec::new();
     let mut tx = state.db().as_user(auth.user).await?;
@@ -1095,7 +1250,11 @@ async fn events(
     {
         let mut fresh = lock(&state.calendars().fresh);
         fresh.retain(|_, (at, _)| at.elapsed() < FRESH);
-        fresh.insert(key, (Instant::now(), Arc::clone(&fetched)));
+        // Devices ask for the same few ranges: one asking for many is only filling memory.
+        let kept = fresh.keys().filter(|(u, _)| *u == user).count();
+        if kept < MAX_FRESH && fetched.events.len() <= MAX_FRESH_EVENTS {
+            fresh.insert(key, (Instant::now(), Arc::clone(&fetched)));
+        }
     }
     Ok(Json(serde_json::to_value(&*fetched)?))
 }
@@ -1174,6 +1333,7 @@ async fn fetch(
     c: &Connection,
     from: Timestamp,
     to: Timestamp,
+    budget: &Arc<ical::Budget>,
 ) -> Result<Vec<ShownEvent>, ProviderError> {
     let mut out = Vec::new();
     match c.kind.as_str() {
@@ -1204,18 +1364,19 @@ async fn fetch(
                 password: &c.secret,
             };
             for cal in &c.calendars {
-                let list = dav.events(&cal.1, &cal.0.to_string(), from, to).await?;
+                let list = dav
+                    .events(&cal.1, &cal.0.to_string(), from, to, budget)
+                    .await?;
                 out.extend(shown_in(list, cal));
             }
         }
         "ics" => {
             let url = Url::parse(&c.secret).map_err(|e| ProviderError::Failed(e.to_string()))?;
             let text = providers::feed(&state.calendars().http, &url).await?;
-            for cal in &c.calendars {
-                out.extend(shown_in(
-                    providers::feed_events(&text, &cal.0.to_string(), from, to),
-                    cal,
-                ));
+            let prefixes = c.calendars.iter().map(|cal| cal.0.to_string()).collect();
+            let lists = providers::feed_events(text, prefixes, from, to, budget).await?;
+            for (cal, list) in c.calendars.iter().zip(lists) {
+                out.extend(shown_in(list, cal));
             }
         }
         _ => {}

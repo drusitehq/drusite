@@ -52,7 +52,7 @@ pub mod client_message {
 /// Anything the server sends.
 #[derive(Clone, PartialEq, prost::Message)]
 pub struct ServerMessage {
-    #[prost(oneof = "server_message::Body", tags = "1, 2, 3, 4, 5, 6, 7")]
+    #[prost(oneof = "server_message::Body", tags = "1, 2, 3, 4, 5, 6, 7, 8")]
     pub body: Option<server_message::Body>,
 }
 
@@ -74,7 +74,19 @@ pub mod server_message {
         /// Protocol 2: key work this device can do for an encrypted workspace.
         #[prost(message, tag = "7")]
         KeyWork(super::KeyWork),
+        /// Protocol 2: proof that people turned encryption off, before the server says a document
+        /// this device seals isn't sealed there.
+        #[prost(message, tag = "8")]
+        TurnedOff(super::TurnedOff),
     }
+}
+
+/// See [`server_message::Body::TurnedOff`].
+#[derive(Clone, PartialEq, prost::Message)]
+pub struct TurnedOff {
+    /// Each a `drusite_e2ee::proof`, which names its container.
+    #[prost(bytes = "vec", repeated, tag = "1")]
+    pub proofs: Vec<Vec<u8>>,
 }
 
 /// The server's first message.

@@ -39,6 +39,12 @@ impl BlobId {
         &self.0
     }
 
+    /// A name nobody can guess, that says nothing about what it names.
+    pub(crate) fn random() -> Result<Self, CryptoError> {
+        let bytes = crate::crypto::random_bytes::<32>()?;
+        Ok(Self(bytes.iter().map(|b| format!("{b:02x}")).collect()))
+    }
+
     /// Accepts only 64 lowercase hex digits, so an ID can't climb out of its workspace's prefix.
     pub fn parse(s: &str) -> Option<Self> {
         (s.len() == 64
@@ -46,6 +52,16 @@ impl BlobId {
                 .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
         .then(|| Self(s.to_owned()))
     }
+}
+
+/// What's stored for a while, apart from a workspace's files, so that deleting it can never delete
+/// one of those.
+#[derive(Debug, Clone, Copy)]
+pub enum Apart {
+    /// A readable recording a device sent for one meeting job.
+    Recording,
+    /// A readable file of a published page's copy, for that page alone.
+    Published(uuid::Uuid),
 }
 
 #[derive(Debug, Clone)]
@@ -107,6 +123,66 @@ impl BlobStore {
 
     fn blob_path(&self, ws: WorkspaceId, id: &BlobId) -> Path {
         self.path(&["workspaces", &ws.to_string(), "blobs", id.as_str()])
+    }
+
+    fn apart_path(&self, ws: WorkspaceId, kept: Apart, id: &BlobId) -> Path {
+        let ws = ws.to_string();
+        match kept {
+            Apart::Recording => self.path(&["workspaces", &ws, "recordings", id.as_str()]),
+            Apart::Published(page) => self.path(&[
+                "workspaces",
+                &ws,
+                "published",
+                &page.to_string(),
+                id.as_str(),
+            ]),
+        }
+    }
+
+    /// Stores `content` as it is, under the name `id`, apart from the workspace's files.
+    pub async fn put_apart(
+        &self,
+        ws: WorkspaceId,
+        kept: Apart,
+        id: &BlobId,
+        content: &[u8],
+    ) -> Result<(), StorageError> {
+        self.store
+            .put(
+                &self.apart_path(ws, kept, id),
+                PutPayload::from(content.to_vec()),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// What [`Self::put_apart`] stored.
+    pub async fn get_apart(
+        &self,
+        ws: WorkspaceId,
+        kept: Apart,
+        id: &BlobId,
+    ) -> Result<Bytes, StorageError> {
+        Ok(self
+            .store
+            .get(&self.apart_path(ws, kept, id))
+            .await
+            .map_err(|e| not_found(e, id))?
+            .bytes()
+            .await?)
+    }
+
+    /// Deletes what [`Self::put_apart`] stored; it may be gone already.
+    pub async fn delete_apart(
+        &self,
+        ws: WorkspaceId,
+        kept: Apart,
+        id: &BlobId,
+    ) -> Result<(), StorageError> {
+        match self.store.delete(&self.apart_path(ws, kept, id)).await {
+            Ok(()) | Err(object_store::Error::NotFound { .. }) => Ok(()),
+            Err(e) => Err(e.into()),
+        }
     }
 
     /// The blob's address: its content hashed with a key derived from the workspace key.

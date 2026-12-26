@@ -46,21 +46,58 @@ pub fn fold_words(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// How much of a text is looked through for a match, in bytes. A block is seldom a thousandth of
+/// it; one that's larger still shows its beginning.
+const LOOKED_THROUGH: usize = 1 << 20;
+
+/// The words a search is for, to test many others against: each once, and none that starts with
+/// another, as whatever starts with it starts with the shorter one too.
+struct Wanted<'a>(Vec<&'a str>);
+
+impl<'a> Wanted<'a> {
+    fn new(words: &'a [String]) -> Self {
+        let mut words: Vec<&str> = words.iter().map(String::as_str).collect();
+        words.sort_unstable();
+        words.dedup_by(|word, before| word.starts_with(&**before));
+        Self(words)
+    }
+
+    /// Whether `word` starts with one of them. Only the last that sorts before it can be that
+    /// one: any between them would start with it too.
+    fn begins(&self, word: &str) -> bool {
+        let after = self.0.partition_point(|w| *w <= word);
+        after > 0 && word.starts_with(self.0[after - 1])
+    }
+}
+
 /// A window of `text` around its first matching word, with every word that starts with one of
 /// `words` (as [`fold_words`] gives them) marked.
 pub fn snippet(text: &str, words: &[String]) -> Vec<SnippetPart> {
+    let wanted = Wanted::new(words);
+    let looked = &text[..text.floor_char_boundary(LOOKED_THROUGH)];
+    // Where the window ends at the latest, once there's a match to put it around.
+    let mut last = usize::MAX;
     // Find word boundaries the same way the index does, but keep the original text.
     let mut spans: Vec<(usize, usize, bool)> = Vec::new(); // byte ranges of words, matched?
     let mut start = None;
-    for (i, c) in text
+    for (i, c) in looked
         .char_indices()
-        .chain(std::iter::once((text.len(), ' ')))
+        .chain(std::iter::once((looked.len(), ' ')))
     {
+        if i > last {
+            break;
+        }
         if c.is_alphanumeric() {
             start.get_or_insert(i);
         } else if let Some(s) = start.take() {
             let folded = fold_words(&text[s..i]).concat();
-            let hit = words.iter().any(|w| folded.starts_with(w.as_str()));
+            let hit = wanted.begins(&folded);
+            if hit && last == usize::MAX {
+                last = text[s..]
+                    .char_indices()
+                    .nth(SNIPPET_CHARS)
+                    .map_or(text.len(), |(n, _)| s + n);
+            }
             spans.push((s, i, hit));
         }
     }
@@ -149,6 +186,39 @@ mod tests {
             })
             .collect();
         assert_eq!(shown, "Coffee at [Café] [Noir]");
+    }
+
+    #[test]
+    fn a_word_matches_by_its_start_however_many_are_searched_for() {
+        let words = |s: &str| fold_words(s);
+        let list = words("no cafe cafeteria no nob a1");
+        let wanted = Wanted::new(&list);
+        assert_eq!(wanted.0, ["a1", "cafe", "no"]);
+        for (word, want) in [
+            ("cafe", true),
+            ("cafes", true),
+            ("caf", false),
+            ("noble", true),
+            ("n", false),
+            ("zoo", false),
+            ("a", false),
+            ("a12", true),
+        ] {
+            assert_eq!(wanted.begins(word), want, "{word}");
+        }
+        assert!(!Wanted::new(&[]).begins("x"));
+    }
+
+    #[test]
+    fn a_long_search_of_a_long_text_ends() {
+        // Every word against every other: ten billion comparisons.
+        let text = "ab ".repeat(2_000_000);
+        let words: Vec<String> = (0..20_000).map(|i| format!("b{i}")).collect();
+        let start = std::time::Instant::now();
+        let parts = snippet(&text, &words);
+        assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
+        assert!(parts.iter().all(|p| !p.highlight));
+        assert!(parts[0].text.starts_with("ab ab"));
     }
 
     #[test]

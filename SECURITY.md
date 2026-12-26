@@ -31,6 +31,7 @@ What `docs/security/e2ee.md` lists as not defended against, said there plainly:
 - a compromised device that's unlocked;
 - a server serving modified code to the browser version;
 - a server substituting a public key, when safety codes weren't compared;
+- a server handing out a key of its own to a device that has none of that workspace yet;
 - a server withholding or delaying updates (availability);
 - what the server can see by design: who is in which workspace, how many documents there are,
   their sizes to within padding, and when they change.

@@ -27,10 +27,17 @@ address, read-only and a little behind.
   other devices needn't fetch again, and nothing else. So events aren't at rest on the server,
   whatever workspace their meeting notes end up in; a meeting note in an end-to-end encrypted
   workspace is encrypted on the device as any page is.
+- Why a calendar couldn't be read is kept for the person to see, in words that never include a feed's
+  address; neither does the log.
 - Calendars are only read. The scopes asked for are `calendar.readonly` (Google) and
   `Calendars.Read` (Microsoft).
 
 ## Google Calendar
+
+Whoever agrees at Google or Microsoft gives their calendar to the Drusite account that asked, so
+the browser has to be signed in to that same account. If it isn't (the session of the sign-in
+pages lasts [`[auth] session_hours`](../reference/config.md#auth-session-hours)), it's asked to
+sign in on the way, and then goes on.
 
 1. In the [Google Cloud console](https://console.cloud.google.com/), make a project (or pick one)
    and enable the **Google Calendar API** (APIs & Services → Library).
@@ -85,13 +92,22 @@ Nextcloud. Other CalDAV servers take their address, user name and password (an a
 the service has them: iCloud, Fastmail).
 
 The server calls these servers and feeds itself. By default it calls **public addresses only**, so
-nobody can point it at the server's own network. If your Nextcloud is on the same private network
+nobody can point it at the server's own network. Every address is checked as it's called: the one
+typed, where its name resolves, redirects, the addresses a CalDAV server names in turn, and those
+saved while the setting was another. If your Nextcloud is on the same private network
 as Drusite (a home lab), allow private addresses:
 
 ```toml
 [calendars]
 reach = "any"
 ```
+
+A CalDAV password goes only to the server it was typed for: the same origin, or over https the same
+host or another in its domain (iCloud's `caldav.icloud.com` sends each account on to a server such
+as `p42-caldav.icloud.com`). A server that names an address anywhere else is refused, saying so.
+
+An answer is read up to 16 MB, and a calendar whose repeating events come to more than the server
+will work out isn't shown, saying so. Ordinary calendars are far below both.
 
 ## With Helm
 
@@ -131,4 +147,10 @@ disconnect them.
   Google or Microsoft must be exactly `<public_url>/api/v1/calendars/oauth/callback`.
 - **"The calendar's provider didn't accept the sign-in"**: the client secret is wrong or expired;
   the server's log has the provider's answer.
-- **A Nextcloud on a private address is refused**: set `[calendars] reach = "any"`.
+- **"This browser is signed in to another Drusite account"**: sign in to the account the calendar is
+  being connected from, with the page's link.
+- **A Nextcloud on a private address is refused**, or a public name that resolves to one from the
+  server (split DNS): set `[calendars] reach = "any"`.
+- **"… sends Drusite on to … for its calendars"**: the CalDAV server's own address is set wrong
+  (often `http://` behind an https proxy), or it moved. Fix its address, or connect with the one it
+  names.

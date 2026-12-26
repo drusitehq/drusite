@@ -5,11 +5,11 @@
 //! properties show); and rows one at a time (one value, or the row to the trash).
 
 use std::cell::{OnceCell, RefCell};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use drusite_crdt::Workspace;
 use drusite_db::compute::{Db, Types, utc_now};
-use drusite_formula::{Type, TypeEnv};
+use drusite_formula::{Expr, Type, TypeEnv};
 use drusite_model::database::{
     Color, DateTime, DateUnit, DateValue, Filter, FilterCondition, FilterOp, FilterValue, Grouping,
     Layout, NumberFormat, Person, PropertyDef, PropertyKind, RelativeDay, RollupFunction, Schema,
@@ -184,6 +184,7 @@ pub(crate) struct FilterSpec {
     /// "all" (if left out) or "any".
     #[serde(rename = "match")]
     pub(crate) mode: Option<String>,
+    #[serde(deserialize_with = "crate::tools::few::<_, _, 200>")]
     pub(crate) conditions: Vec<ConditionSpec>,
 }
 
@@ -218,6 +219,7 @@ pub(crate) struct AddView {
     /// group's), a person's name or email, a row's title, true or false, a month ("January
     /// 2026" or 2026-01), day or year; "No value" for the rows without one. A name no group
     /// has is refused.
+    #[serde(default, deserialize_with = "crate::tools::few_if_any::<_, _, 1000>")]
     pub(crate) hidden_groups: Option<Vec<String>>,
     /// For a calendar: the date property it places rows by (its first if left out).
     pub(crate) date_property: Option<String>,
@@ -255,6 +257,7 @@ pub(crate) struct UpdateView {
     pub(crate) hide_empty_groups: Option<bool>,
     /// The groups not to show, all of them (an empty list shows every group), each named as
     /// add_view's are.
+    #[serde(default, deserialize_with = "crate::tools::few_if_any::<_, _, 1000>")]
     pub(crate) hidden_groups: Option<Vec<String>>,
     /// For a calendar: the date property it places rows by.
     pub(crate) date_property: Option<String>,
@@ -624,6 +627,19 @@ fn check_formula(schema: &Schema, def: &PropertyDef) -> ToolResult<()> {
     Ok(())
 }
 
+/// What a change to a database touches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Touches {
+    /// Which columns it has.
+    Columns,
+    /// What its rows say, too.
+    Values,
+}
+
+/// Refuses a change to a database the agent may not make ([`Tools::may_change_database`]): asked
+/// of every database a change reaches, not only the one it was asked for.
+pub(crate) type MayChange<'a> = dyn Fn(&Workspace, PageId, Touches) -> ToolResult<()> + 'a;
+
 /// Writes `def` into `db`'s schema as the app does: a new two-way relation gets its twin on the
 /// other database, and a new property shows in every view.
 pub(crate) fn put_property(
@@ -631,6 +647,7 @@ pub(crate) fn put_property(
     db: PageId,
     mut def: PropertyDef,
     related_name: Option<&str>,
+    may: &MayChange<'_>,
 ) -> ToolResult<()> {
     let schema = ws.schema(db)?;
     let is_new = schema.property(&def.id).is_none();
@@ -643,6 +660,8 @@ pub(crate) fn put_property(
     } = def.kind.clone()
         && let Some(name) = related_name
     {
+        // Its other side is a new column there.
+        may(ws, other, Touches::Columns)?;
         let twin_id = short_id();
         let position = ws
             .schema(other)?
@@ -697,6 +716,7 @@ pub(crate) fn new_property(
     ws: &mut Workspace,
     db: PageId,
     spec: &PropertySpec,
+    may: &MayChange<'_>,
 ) -> ToolResult<String> {
     let schema = ws.schema(db)?;
     let name = spec.name.as_deref().map(str::trim).unwrap_or_default();
@@ -724,6 +744,10 @@ pub(crate) fn new_property(
         prefix: spec.prefix.as_deref(),
     };
     let k = kind(ws, &schema, type_name, &parts, None)?;
+    if matches!(k, PropertyKind::UniqueId { .. }) {
+        // It numbers the rows there are.
+        may(ws, db, Touches::Values)?;
+    }
     let status = matches!(k, PropertyKind::Status);
     let opts = match (&spec.options, status) {
         (Some(o), _) if k.has_options() => options(o, &[], status)?,
@@ -748,7 +772,7 @@ pub(crate) fn new_property(
         (PropertyKind::Relation { .. }, Some(n)) => Some(n),
         _ => None,
     };
-    put_property(ws, db, def, related)?;
+    put_property(ws, db, def, related, may)?;
     Ok(name.to_owned())
 }
 
@@ -769,12 +793,21 @@ fn default_status() -> Vec<SelectOption> {
 
 /// The journal's database keeps its Date and Mood.
 fn journal_column(ws: &Workspace, db: PageId, prop: &str) -> bool {
-    let is_journal = ws.settings().unwrap_or_default().into_iter().any(|(k, v)| {
-        k == "journal.parent" && v == drusite_crdt::SettingValue::Text(db.to_string())
-    });
-    is_journal
+    crate::databases::journal_database(ws, db)
         && (prop == drusite_model::journal::DATE_COLUMN
             || prop == drusite_model::journal::MOOD_COLUMN)
+}
+
+/// The other side of a two-way relation: its database, and which column of it.
+fn twin_of(ws: &Workspace, def: &PropertyDef) -> Option<(PageId, String)> {
+    match &def.kind {
+        PropertyKind::Relation {
+            database,
+            twin: Some(twin),
+            ..
+        } if ws.is_database(*database) => Some((*database, twin.clone())),
+        _ => None,
+    }
 }
 
 fn property_def<'a>(schema: &'a Schema, name: &str) -> ToolResult<&'a PropertyDef> {
@@ -905,77 +938,145 @@ enum FilterKind {
     Files,
 }
 
-/// The formula types of a database's properties, a formula that reads another typed by reading
-/// on. [`Types`] stops at the first, so that formulas naming each other can't loop; here the
-/// ones being typed are remembered, and a formula that comes back to one of them is the unknown
-/// it is.
-struct DeepTypes<'a> {
+/// How the properties of a database are filtered, each worked out once for a call.
+struct Kinds<'a> {
+    ws: &'a Workspace,
     schema: &'a Schema,
-    busy: RefCell<Vec<String>>,
+    /// The formulas typed so far, by property.
+    types: RefCell<HashMap<String, Type>>,
+    known: RefCell<HashMap<String, FilterKind>>,
 }
 
-impl TypeEnv for DeepTypes<'_> {
+/// The types of a database's properties once every formula one reads has been typed. [`Types`]
+/// doesn't look into a formula's formulas, so that ones naming each other can't loop.
+struct Typed<'a> {
+    schema: &'a Schema,
+    types: &'a HashMap<String, Type>,
+}
+
+impl TypeEnv for Typed<'_> {
     fn prop(&self, name: &str) -> Option<Type> {
         let def = self.schema.property_named(name)?;
-        let PropertyKind::Formula { expression } = &def.kind else {
-            return Types(self.schema).prop(name);
-        };
-        if self.busy.borrow().contains(&def.id) {
-            return Some(Type::Any);
+        match def.kind {
+            // One not typed yet leads back to the one that asks: the unknown it is.
+            PropertyKind::Formula { .. } => {
+                Some(self.types.get(&def.id).cloned().unwrap_or(Type::Any))
+            }
+            _ => Types(self.schema).prop(name),
         }
-        self.busy.borrow_mut().push(def.id.clone());
-        let ty = drusite_formula::parse(expression)
-            .ok()
-            .and_then(|e| drusite_formula::check(&e, self).ok())
-            .unwrap_or(Type::Any);
-        self.busy.borrow_mut().pop();
-        Some(ty)
+    }
+}
+
+impl<'a> Kinds<'a> {
+    fn new(ws: &'a Workspace, schema: &'a Schema) -> Self {
+        Self {
+            ws,
+            schema,
+            types: RefCell::default(),
+            known: RefCell::default(),
+        }
+    }
+
+    /// The type of `def`, a formula, by those of the formulas it reads. Those come first, each
+    /// once, and wait in a list rather than on the stack: a formula can lead to any number.
+    fn formula(&self, def: &PropertyDef) -> Type {
+        struct Open {
+            id: String,
+            expr: Option<Expr>,
+            reads: Vec<String>,
+        }
+        let read = |id: &str, expression: &str| {
+            let expr = drusite_formula::parse(expression).ok();
+            let reads = expr.iter().flat_map(Expr::own_props).map(str::to_owned);
+            Open {
+                id: id.to_owned(),
+                reads: reads.collect(),
+                expr,
+            }
+        };
+        let mut types = self.types.borrow_mut();
+        let mut met: HashSet<String> = HashSet::from([def.id.clone()]);
+        let mut open = Vec::new();
+        if let PropertyKind::Formula { expression } = &def.kind
+            && !types.contains_key(&def.id)
+        {
+            open.push(read(&def.id, expression));
+        }
+        while let Some(top) = open.last_mut() {
+            if let Some(name) = top.reads.pop() {
+                if let Some(next) = self.schema.property_named(&name)
+                    && let PropertyKind::Formula { expression } = &next.kind
+                    && !types.contains_key(&next.id)
+                    && met.insert(next.id.clone())
+                {
+                    open.push(read(&next.id, expression));
+                }
+                continue;
+            }
+            let env = Typed {
+                schema: self.schema,
+                types: &types,
+            };
+            let ty = top
+                .expr
+                .as_ref()
+                .and_then(|e| drusite_formula::check(e, &env).ok())
+                .unwrap_or(Type::Any);
+            types.insert(top.id.clone(), ty);
+            open.pop();
+        }
+        types.get(&def.id).cloned().unwrap_or(Type::Any)
+    }
+
+    fn of(&self, def: &PropertyDef) -> FilterKind {
+        if let Some(kind) = self.known.borrow().get(&def.id) {
+            return *kind;
+        }
+        let kind = self.work_out(def);
+        self.known.borrow_mut().insert(def.id.clone(), kind);
+        kind
+    }
+
+    fn work_out(&self, def: &PropertyDef) -> FilterKind {
+        use FilterKind as K;
+        use PropertyKind as P;
+        // A formula or a rollup is filtered as what it works out: compared as text, a number or
+        // a date would match nothing.
+        let ty = match &def.kind {
+            P::Number { .. } | P::UniqueId { .. } => return K::Number,
+            P::Checkbox => return K::Checkbox,
+            P::Select | P::Status => return K::Option,
+            P::MultiSelect => return K::Options,
+            P::People => return K::People,
+            P::CreatedBy | P::EditedBy => return K::Person,
+            P::Relation { .. } => return K::Relation,
+            P::Date | P::CreatedTime | P::EditedTime => return K::Date,
+            P::Files => return K::Files,
+            P::Formula { .. } => Some(self.formula(def)),
+            P::Rollup { .. } => Types(self.schema).prop(&def.name),
+            _ => return K::Text,
+        };
+        match ty {
+            Some(Type::Number) => K::Number,
+            Some(Type::Date) => K::Date,
+            Some(Type::Bool) => K::Checkbox,
+            // What the formula doesn't say, its rows do.
+            Some(Type::Any) | None => K::worked_out(self.ws, self.schema, def),
+            _ => K::Text,
+        }
     }
 }
 
 impl FilterKind {
-    fn of(ws: &Workspace, schema: &Schema, def: &PropertyDef) -> Self {
-        use PropertyKind as P;
-        match &def.kind {
-            P::Number { .. } | P::UniqueId { .. } => Self::Number,
-            P::Checkbox => Self::Checkbox,
-            P::Select | P::Status => Self::Option,
-            P::MultiSelect => Self::Options,
-            P::People => Self::People,
-            P::CreatedBy | P::EditedBy => Self::Person,
-            P::Relation { .. } => Self::Relation,
-            P::Date | P::CreatedTime | P::EditedTime => Self::Date,
-            P::Files => Self::Files,
-            // A formula or a rollup is filtered as what it works out: compared as text, a
-            // number or a date would match nothing.
-            P::Formula { .. } | P::Rollup { .. } => {
-                let types = DeepTypes {
-                    schema,
-                    busy: RefCell::default(),
-                };
-                match types.prop(&def.name) {
-                    Some(Type::Number) => Self::Number,
-                    Some(Type::Date) => Self::Date,
-                    Some(Type::Bool) => Self::Checkbox,
-                    // What the formula doesn't say, its rows do.
-                    Some(Type::Any) | None => Self::worked_out(ws, schema, def),
-                    _ => Self::Text,
-                }
-            }
-            _ => Self::Text,
-        }
-    }
-
     /// What a formula or rollup gives, from the first row that has a value: how the app types
     /// one (`computedKind` in ui/src/lib/database/Database.svelte), so the two agree on a
     /// formula whose type can't be told from how it's written.
     fn worked_out(ws: &Workspace, schema: &Schema, def: &PropertyDef) -> Self {
         use drusite_formula::Value as F;
-        Db::new(ws, utc_now(), 0)
-            .all_rows(schema.database)
-            .iter()
-            .filter_map(|r| r.cells.iter().find(|c| c.property == def.id))
-            .filter_map(|c| c.computed.as_ref())
+        let db = Db::new(ws, utc_now(), 0).on_server();
+        db.all_rows(schema.database)
+            .filter_map(|r| r.cells.into_iter().find(|c| c.property == def.id))
+            .filter_map(|c| c.computed)
             .find(|v| !matches!(v, F::Empty))
             .map_or(Self::Text, |v| match v {
                 F::Number(_) => Self::Number,
@@ -1326,9 +1427,10 @@ fn said(v: Option<&str>) -> Option<&str> {
 
 /// One condition as the view keeps it; `between` as the pair of conditions the app keeps for a
 /// date range, which every version of the app already understands.
-fn condition(ws: &Workspace, schema: &Schema, c: &ConditionSpec) -> ToolResult<Filter> {
+fn condition(kinds: &Kinds<'_>, c: &ConditionSpec) -> ToolResult<Filter> {
+    let (ws, schema) = (kinds.ws, kinds.schema);
     let def = property_def(schema, &c.property)?;
-    let kind = FilterKind::of(ws, schema, def);
+    let kind = kinds.of(def);
     let (value, to) = (
         c.value.as_ref().map(ValueSpec::text),
         c.to.as_ref().map(ValueSpec::text),
@@ -1422,10 +1524,11 @@ fn filter(ws: &Workspace, schema: &Schema, spec: &FilterSpec) -> ToolResult<Opti
             )));
         }
     };
+    let kinds = Kinds::new(ws, schema);
     let conditions = spec
         .conditions
         .iter()
-        .map(|c| condition(ws, schema, c))
+        .map(|c| condition(&kinds, c))
         .collect::<ToolResult<Vec<_>>>()?;
     if conditions.is_empty() {
         return Ok(None);
@@ -1605,13 +1708,14 @@ fn date_group_key(t: &str, unit: DateUnit) -> Option<String> {
 /// not by what it's headed, and a name stored as typed would hide nothing while the view said it
 /// did.
 fn free_group_key(
-    ws: &Workspace,
-    schema: &Schema,
+    kinds: &Kinds<'_>,
+    groups: &OnceCell<Vec<(String, String)>>,
     def: &PropertyDef,
     g: &Grouping,
     t: &str,
 ) -> ToolResult<String> {
-    let groups = groups_now(ws, schema, g);
+    let (ws, schema) = (kinds.ws, kinds.schema);
+    let groups = groups.get_or_init(|| groups_now(ws, schema, g));
     let keyed = |want: &str| {
         groups
             .iter()
@@ -1638,7 +1742,7 @@ fn free_group_key(
         return Ok(key);
     }
     let unit = g.date_unit.unwrap_or(DateUnit::Month);
-    let date = FilterKind::of(ws, schema, def) == FilterKind::Date;
+    let date = kinds.of(def) == FilterKind::Date;
     if date && let Some(key) = date_group_key(t, unit) {
         return Ok(key);
     }
@@ -1686,7 +1790,13 @@ fn free_group_key(
 /// The keys of the groups `s` names, as the view keeps its hidden groups: an option's ID (each
 /// option's, for a status's group), a person's, a row's, `true` or `false`, a month as
 /// `2026-01`; nothing for the rows without a value.
-fn group_keys(ws: &Workspace, schema: &Schema, g: &Grouping, s: &str) -> ToolResult<Vec<String>> {
+fn group_keys(
+    kinds: &Kinds<'_>,
+    groups: &OnceCell<Vec<(String, String)>>,
+    g: &Grouping,
+    s: &str,
+) -> ToolResult<Vec<String>> {
+    let (ws, schema) = (kinds.ws, kinds.schema);
     let t = s.trim();
     let Some(def) = schema.property(&g.property) else {
         return Err(ToolError::Invalid(
@@ -1725,7 +1835,7 @@ fn group_keys(ws: &Workspace, schema: &Schema, g: &Grouping, s: &str) -> ToolRes
         }
         PropertyKind::Checkbox => Ok(vec![checkbox(t)?.to_string()]),
         PropertyKind::Relation { database, .. } => row_id(ws, *database, t).map(|id| vec![id]),
-        _ => free_group_key(ws, schema, def, g, t).map(|key| vec![key]),
+        _ => free_group_key(kinds, groups, def, g, t).map(|key| vec![key]),
     }
 }
 
@@ -1753,8 +1863,10 @@ fn group_options(
     }
     if let Some(names) = hidden {
         let mut keys: Vec<String> = Vec::new();
+        // What the rows' groups are is worked out once for all the names.
+        let (kinds, groups) = (Kinds::new(ws, schema), OnceCell::new());
         for n in names {
-            for key in group_keys(ws, schema, g, n)? {
+            for key in group_keys(&kinds, &groups, g, n)? {
                 if !keys.contains(&key) {
                     keys.push(key);
                 }
@@ -1981,7 +2093,7 @@ impl Words<'_> {
             && self
                 .schema
                 .property(&g.property)
-                .is_some_and(|d| FilterKind::of(self.ws, self.schema, d) == FilterKind::Date);
+                .is_some_and(|d| Kinds::new(self.ws, self.schema).of(d) == FilterKind::Date);
         let unit = g.date_unit.unwrap_or(DateUnit::Month);
         if !g.hidden.is_empty() {
             let hidden: Vec<String> = g
@@ -2057,7 +2169,9 @@ impl<N: Notes> Tools<'_, N> {
     pub(crate) async fn add_property(&self, a: AddProperty) -> ToolResult<String> {
         let mut at = self.database(&a.database).await?;
         let before = at.ws.version();
-        let name = new_property(&mut at.ws, at.node.id, &a.property)?;
+        let name = new_property(&mut at.ws, at.node.id, &a.property, &|ws, db, touches| {
+            self.may_change_database(ws, db, touches)
+        })?;
         self.commit_workspace(
             at.info.id,
             at.ws,
@@ -2129,6 +2243,20 @@ impl<N: Notes> Tools<'_, N> {
                 ));
             }
         }
+        if def.kind != old.kind {
+            if journal_column(&at.ws, db, &old.id) {
+                return Err(ToolError::Invalid(
+                    "the journal keeps its Date and Mood as they are".to_owned(),
+                ));
+            }
+            self.may_change_database(&at.ws, db, Touches::Values)?;
+            // Its other side goes with it.
+            if let Some((other, twin)) = twin_of(&at.ws, &old)
+                && twin_of(&at.ws, &def) != Some((other, twin))
+            {
+                self.may_change_database(&at.ws, other, Touches::Values)?;
+            }
+        }
         let status = matches!(def.kind, PropertyKind::Status);
         let editing_options = a.options.is_some()
             || a.add_options.is_some()
@@ -2140,6 +2268,9 @@ impl<N: Notes> Tools<'_, N> {
                 quote(&def.name),
                 def.kind.name()
             )));
+        }
+        if editing_options {
+            self.may_change_database(&at.ws, db, Touches::Values)?;
         }
         if let Some(o) = &a.options {
             def.options = options(o, &def.options, status)?;
@@ -2209,7 +2340,9 @@ impl<N: Notes> Tools<'_, N> {
             def.description = Some(d.trim().to_owned()).filter(|d| !d.is_empty());
         }
         let before = at.ws.version();
-        put_property(&mut at.ws, db, def.clone(), None)?;
+        put_property(&mut at.ws, db, def.clone(), None, &|ws, db, touches| {
+            self.may_change_database(ws, db, touches)
+        })?;
         let what = if def.name != old.name {
             format!("{} (now {})", quote(&old.name), quote(&def.name))
         } else {
@@ -2240,15 +2373,14 @@ impl<N: Notes> Tools<'_, N> {
                 "the journal keeps its Date and Mood".to_owned(),
             ));
         }
+        self.may_change_database(&at.ws, db, Touches::Values)?;
+        let other = twin_of(&at.ws, &def);
+        if let Some((database, _)) = &other {
+            self.may_change_database(&at.ws, *database, Touches::Values)?;
+        }
         let before = at.ws.version();
-        if let PropertyKind::Relation {
-            database,
-            twin: Some(twin),
-            ..
-        } = &def.kind
-            && at.ws.is_database(*database)
-        {
-            at.ws.delete_property(*database, twin)?;
+        if let Some((database, twin)) = other {
+            at.ws.delete_property(database, &twin)?;
         }
         at.ws.delete_property(db, &def.id)?;
         self.commit_workspace(
@@ -2458,8 +2590,9 @@ impl<N: Notes> Tools<'_, N> {
                     .to_owned(),
             ));
         };
-        let before = at.ws.version();
+        let (before, shown) = (at.ws.version(), at.ws.pages()?);
         at.ws.trash_page(at.node.id, crate::tools::now_ms())?;
+        self.may_change_shown(&shown, &at.ws)?;
         let db_title = at.ws.title(db)?;
         self.commit_workspace(
             at.info.id,
@@ -2488,9 +2621,10 @@ pub(crate) fn add_properties(
     ws: &mut Workspace,
     db: PageId,
     specs: &[PropertySpec],
+    may: &MayChange<'_>,
 ) -> ToolResult<()> {
     for s in specs {
-        new_property(ws, db, s)?;
+        new_property(ws, db, s, may)?;
     }
     Ok(())
 }

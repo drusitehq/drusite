@@ -12,6 +12,10 @@
 //!
 //! Either way the people affected are told to reconnect, and get their keys with their next
 //! entries.
+//!
+//! Giving out a key and taking away someone's access both hold the container's lock ([`lock`]), so
+//! a key never goes to someone whose removal is under way: whichever comes second sees what the
+//! first did.
 
 use drusite_model::UserId;
 use drusite_proto::{AccountKeys, KeyWork, Rotate, ShareKeys};
@@ -66,6 +70,48 @@ pub async fn account_keys(
         }
     }
     Ok(out)
+}
+
+/// Locks containers' keys, in id order, until the transaction ends: their first epoch's row, which
+/// is there from the start and never changes. Taken after any workspace's, member's or tree's
+/// lock. What it guards is read after it, not before.
+async fn lock(conn: &mut PgConnection, containers: &[Uuid]) -> Result<(), DocError> {
+    sqlx::query(
+        "SELECT 1 FROM e2ee_container_epochs WHERE container = ANY($1) AND epoch = 1
+         ORDER BY container FOR NO KEY UPDATE",
+    )
+    .bind(containers)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// [`lock`], for a device giving out keys: `people`'s accounts and the workspace first, which the
+/// new rows refer to, so one being deleted meanwhile is waited for here and not while holding the
+/// containers.
+async fn lock_to_give(
+    conn: &mut PgConnection,
+    ws: Uuid,
+    people: &[Uuid],
+    containers: &[Uuid],
+) -> Result<(), DocError> {
+    sqlx::query("SELECT 1 FROM users WHERE id = ANY($1) ORDER BY id FOR KEY SHARE")
+        .bind(people)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("SELECT 1 FROM workspaces WHERE id = $1 FOR KEY SHARE")
+        .bind(ws)
+        .execute(&mut *conn)
+        .await?;
+    lock(conn, containers).await
+}
+
+/// The people named by wraps, and whoever sends them.
+fn people_of(keys: &[drusite_proto::ContainerKey], me: Uuid) -> Vec<Uuid> {
+    keys.iter()
+        .filter_map(|k| Uuid::from_slice(&k.user).ok())
+        .chain([me])
+        .collect()
 }
 
 /// The container's current epoch, and whether it's due to be replaced.
@@ -198,6 +244,9 @@ pub async fn work_for(state: &AppState, user: UserId, ws: Uuid) -> Result<Vec<Ke
             continue;
         }
         let people = access_list(&mut tx, ws, container).await?;
+        if !people.contains(&me) {
+            continue;
+        }
         let mut waiting = Vec::new();
         if !rotate && may_share_container(&mut tx, me, ws, container).await? {
             let mut need = Vec::new();
@@ -352,6 +401,13 @@ pub async fn share(
     let ws = Uuid::from_slice(&s.workspace).map_err(|_| bad("IDs are 16 bytes"))?;
     let mut tx = state.db().as_system().await?;
     let me = *user.as_uuid();
+    let named: Vec<Uuid> = s
+        .keys
+        .iter()
+        .chain(&s.token_keys)
+        .filter_map(|k| Uuid::from_slice(&k.container).ok())
+        .collect();
+    lock_to_give(&mut tx, ws, &people_of(&s.keys, me), &named).await?;
     let known = containers(&mut tx, ws).await?;
     let mut given = Vec::new();
     for k in &s.keys {
@@ -366,7 +422,10 @@ pub async fn share(
         let Some((current, rotate)) = epoch(&mut tx, container).await? else {
             return Err(DocError::NotFound);
         };
-        if rotate || i64::from(k.epoch) != i64::from(current) {
+        if rotate
+            || i64::from(k.epoch) != i64::from(current)
+            || !holds(&mut tx, me, container, current).await?
+        {
             return Err(DocError::StaleEpoch);
         }
         if !access_list(&mut tx, ws, container).await?.contains(&to)
@@ -434,10 +493,11 @@ pub async fn rotate(
     let ws = Uuid::from_slice(&r.workspace).map_err(|_| bad("IDs are 16 bytes"))?;
     let container = Uuid::from_slice(&r.container).map_err(|_| bad("IDs are 16 bytes"))?;
     let mut tx = state.db().as_system().await?;
+    let me = *user.as_uuid();
+    lock_to_give(&mut tx, ws, &people_of(&r.keys, me), &[container]).await?;
     if !containers(&mut tx, ws).await?.contains(&container) {
         return Err(DocError::NotFound);
     }
-    let me = *user.as_uuid();
     let Some((current, _)) = epoch(&mut tx, container).await? else {
         return Err(DocError::NotFound);
     };
@@ -447,10 +507,14 @@ pub async fn rotate(
     if !holds(&mut tx, me, container, current).await? {
         return Err(DocError::Forbidden);
     }
+    let members = access_list(&mut tx, ws, container).await?;
+    // Someone who lost access may still have the old key: the next one isn't theirs to make.
+    if !members.contains(&me) {
+        return Err(DocError::Forbidden);
+    }
     if r.chain.len() < 2 + 24 + 32 + 16 {
         return Err(bad("a new epoch seals the one before it"));
     }
-    let members = access_list(&mut tx, ws, container).await?;
     let mut wrapped_to: Vec<Uuid> = Vec::new();
     for k in &r.keys {
         let to = Uuid::from_slice(&k.user).map_err(|_| bad("IDs are 16 bytes"))?;
@@ -508,29 +572,60 @@ pub async fn rotate(
 }
 
 /// Someone lost access to `ws` (removed, or a device of theirs was): its key is due to be
-/// replaced. Inside the caller's (system) transaction. Returns whether `ws` is encrypted.
+/// replaced. Inside the caller's (system) transaction, after what gave them access is gone.
+/// Returns whether `ws` is encrypted.
 pub async fn rotation_due(conn: &mut PgConnection, ws: Uuid) -> Result<bool, DocError> {
     // Its own key and every restricted tree's: whoever lost access may have had any of them.
-    let done = sqlx::query(
-        "UPDATE e2ee_container_epochs e SET rotation_due = true
-         WHERE e.workspace_id = $1
-           AND e.epoch = (SELECT max(epoch) FROM e2ee_container_epochs x WHERE x.container = e.container)",
-    )
-    .bind(ws)
-    .execute(&mut *conn)
-    .await?;
-    Ok(done.rows_affected() > 0)
+    let all = containers(conn, ws).await?;
+    due(conn, &all).await
 }
 
 /// Someone lost access to one restricted tree: its key is due to be replaced. Returns whether it
 /// has keys (it's in an encrypted workspace).
 pub async fn tree_rotation_due(conn: &mut PgConnection, tree: Uuid) -> Result<bool, DocError> {
-    let done = sqlx::query(
-        "UPDATE e2ee_container_epochs SET rotation_due = true
-         WHERE container = $1
-           AND epoch = (SELECT max(epoch) FROM e2ee_container_epochs WHERE container = $1)",
+    due(conn, &[tree]).await
+}
+
+/// Marks the containers' current keys due to be replaced, and deletes the wraps of whoever can't
+/// reach them any more. Returns whether any has keys.
+async fn due(conn: &mut PgConnection, containers: &[Uuid]) -> Result<bool, DocError> {
+    // A device replacing or sharing one of these keys finishes first, and what it stored is seen
+    // below.
+    lock(conn, containers).await?;
+    // A tree whose document is gone says nothing about who had it: its wraps stay.
+    sqlx::query(
+        "DELETE FROM e2ee_container_keys k
+         WHERE k.container = ANY($1)
+           AND (k.container = k.workspace_id
+                OR EXISTS (SELECT 1 FROM documents d WHERE d.id = k.container))
+           AND NOT EXISTS (SELECT 1 FROM page_access a
+                           WHERE a.tree_id = k.container AND a.user_id = k.user_id)
+           AND NOT EXISTS (SELECT 1 FROM workspace_members m
+                           WHERE m.workspace_id = k.workspace_id AND m.user_id = k.user_id
+                             AND (k.container = k.workspace_id
+                                  OR EXISTS (SELECT 1 FROM page_access a
+                                             WHERE a.tree_id = k.container AND a.user_id IS NULL)))",
     )
-    .bind(tree)
+    .bind(containers)
+    .execute(&mut *conn)
+    .await?;
+    // Their agent tokens' too.
+    sqlx::query(
+        "DELETE FROM e2ee_token_keys k USING oauth_grants g
+         WHERE g.id = k.grant_id AND k.container = ANY($1)
+           AND (g.revoked_at IS NOT NULL
+                OR NOT EXISTS (SELECT 1 FROM workspace_members m
+                               WHERE m.workspace_id = k.workspace_id AND m.user_id = g.user_id))",
+    )
+    .bind(containers)
+    .execute(&mut *conn)
+    .await?;
+    let done = sqlx::query(
+        "UPDATE e2ee_container_epochs e SET rotation_due = true
+         WHERE e.container = ANY($1)
+           AND e.epoch = (SELECT max(epoch) FROM e2ee_container_epochs x WHERE x.container = e.container)",
+    )
+    .bind(containers)
     .execute(&mut *conn)
     .await?;
     Ok(done.rows_affected() > 0)

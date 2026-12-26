@@ -31,6 +31,8 @@ const MIN_LENGTH: usize = 10;
 const MAX_LENGTH: usize = 1024;
 /// Failed attempts allowed per email address in `WINDOW_MINUTES`.
 const MAX_FAILURES: i64 = 10;
+/// Wrong codes allowed per account in `WINDOW_MINUTES`.
+const MAX_WRONG_CODES: i64 = 5;
 const WINDOW_MINUTES: i32 = 15;
 const TOTP_KIND: &str = "totp";
 const TOTP_SETUP_KIND: &str = "totp_setup";
@@ -103,16 +105,30 @@ async fn verify(password: &str, phc: Option<String>) -> AuthResult<bool> {
     .map_err(AuthError::internal)?
 }
 
-pub(super) async fn set(state: &AppState, user: UserId, password: &str) -> AuthResult<()> {
+/// Sets `user`'s password; `epoch` is the account's from when the person was checked.
+pub(super) async fn set(
+    state: &AppState,
+    user: UserId,
+    epoch: i64,
+    password: &str,
+) -> AuthResult<()> {
     check_strength(password)?;
     let phc = hash(password).await?;
+    let mut tx = state.db().pool().begin().await?;
+    users::hold(&mut tx, user, epoch).await?;
+    store(&mut tx, user, &phc).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn store(conn: &mut sqlx::PgConnection, user: UserId, phc: &str) -> AuthResult<()> {
     sqlx::query(
         "INSERT INTO password_credentials (user_id, phc) VALUES ($1, $2)
          ON CONFLICT (user_id) DO UPDATE SET phc = excluded.phc, updated_at = now()",
     )
     .bind(user.as_uuid())
     .bind(phc)
-    .execute(state.db().pool())
+    .execute(&mut *conn)
     .await?;
     Ok(())
 }
@@ -141,12 +157,17 @@ pub(super) struct LoginBody {
 #[derive(Debug, Serialize, Deserialize)]
 struct PendingTotp {
     user: UserId,
+    /// The account's epoch when the password was checked.
+    #[serde(default)]
+    epoch: i64,
     request: Option<Uuid>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 struct PendingSetup {
     user: UserId,
+    #[serde(default)]
+    epoch: i64,
     request: Option<Uuid>,
     secret: Vec<u8>,
 }
@@ -157,7 +178,7 @@ fn limit_key(email: &str) -> String {
 
 async fn login(State(state): State<AppState>, Json(body): Json<LoginBody>) -> AuthResult<Response> {
     let key = limit_key(&body.email);
-    limits::check(&state, &key, MAX_FAILURES, WINDOW_MINUTES).await?;
+    limits::reserve(&state, &key, MAX_FAILURES, WINDOW_MINUTES).await?;
     let account = users::by_email(&state, body.email.trim()).await?;
     let phc: Option<String> = match &account {
         Some(a) if !a.disabled => {
@@ -169,23 +190,22 @@ async fn login(State(state): State<AppState>, Json(body): Json<LoginBody>) -> Au
         _ => None,
     };
     let (true, Some(account)) = (verify(&body.password, phc).await?, account) else {
-        limits::record(&state, &key).await?;
         return Err(AuthError::Unauthorized(
             "invalid_credentials",
             "that email and password don't match an account",
         ));
     };
     limits::clear(&state, &key).await?;
-    after_password(&state, account.id, &account.email, body.request).await
+    after_password(&state, &account, body.request).await
 }
 
 /// The password is right: finish, or ask for the second factor.
 async fn after_password(
     state: &AppState,
-    user: UserId,
-    email: &str,
+    account: &users::Account,
     request: Option<Uuid>,
 ) -> AuthResult<Response> {
+    let (user, epoch) = (account.id, account.epoch);
     let confirmed: Option<bool> = sqlx::query_scalar(
         "SELECT confirmed_at IS NOT NULL FROM totp_credentials WHERE user_id = $1",
     )
@@ -196,7 +216,11 @@ async fn after_password(
         let challenge = session::put_challenge(
             state,
             TOTP_KIND,
-            &PendingTotp { user, request },
+            &PendingTotp {
+                user,
+                epoch,
+                request,
+            },
             None,
             TOTP_TTL,
         )
@@ -205,13 +229,14 @@ async fn after_password(
     }
     if state.config().auth.password.require_totp {
         let secret = random_bytes::<20>()?.to_vec();
-        let otpauth_uri = totp::otpauth_uri(&issuer_name(state), email, &secret);
+        let otpauth_uri = totp::otpauth_uri(&issuer_name(state), &account.email, &secret);
         let text = totp::base32(&secret);
         let challenge = session::put_challenge(
             state,
             TOTP_SETUP_KIND,
             &PendingSetup {
                 user,
+                epoch,
                 request,
                 secret,
             },
@@ -226,7 +251,7 @@ async fn after_password(
         })
         .into_response());
     }
-    login::complete(state, user, Method::Password, request).await
+    login::complete(state, user, epoch, Method::Password, request).await
 }
 
 /// The name authenticator apps show: the server's host.
@@ -246,7 +271,7 @@ pub(super) struct TotpBody {
 /// Checks a code against the user's confirmed secret and spends its time step.
 pub(super) async fn check_code(state: &AppState, user: UserId, code: &str) -> AuthResult<bool> {
     let key = format!("totp:{user}");
-    limits::check(state, &key, 5, WINDOW_MINUTES).await?;
+    limits::reserve(state, &key, MAX_WRONG_CODES, WINDOW_MINUTES).await?;
     let mut tx = state.db().pool().begin().await?;
     let row: Option<(Vec<u8>, i64)> = sqlx::query_as(
         "SELECT secret, last_step FROM totp_credentials
@@ -261,8 +286,6 @@ pub(super) async fn check_code(state: &AppState, user: UserId, code: &str) -> Au
     let now = u64::try_from(OffsetDateTime::now_utc().unix_timestamp()).unwrap_or_default();
     let last = u64::try_from(last_step).unwrap_or_default();
     let Some(step) = totp::verify(&secret, code, now, last) else {
-        drop(tx);
-        limits::record(state, &key).await?;
         return Ok(false);
     };
     sqlx::query("UPDATE totp_credentials SET last_step = $2 WHERE user_id = $1")
@@ -289,27 +312,49 @@ async fn totp_step(
     }
     let pending: PendingTotp =
         session::take_challenge(&state, body.challenge, TOTP_KIND, None).await?;
-    login::complete(&state, pending.user, Method::PasswordTotp, pending.request).await
+    login::complete(
+        &state,
+        pending.user,
+        pending.epoch,
+        Method::PasswordTotp,
+        pending.request,
+    )
+    .await
 }
 
-/// Saves a confirmed TOTP secret for `user`, replacing any earlier one.
+/// Saves a confirmed TOTP secret for `user`; `epoch` is the account's from when the person was
+/// checked. Only with `replace` does it take the place of a confirmed one: that's for someone
+/// signed in, not for someone who has shown only the password.
 pub(super) async fn save_totp(
     state: &AppState,
     user: UserId,
+    epoch: i64,
     secret: &[u8],
     step: u64,
+    replace: bool,
 ) -> AuthResult<()> {
-    sqlx::query(
+    let mut tx = state.db().pool().begin().await?;
+    users::hold(&mut tx, user, epoch).await?;
+    let saved = sqlx::query(
         "INSERT INTO totp_credentials (user_id, secret, confirmed_at, last_step)
          VALUES ($1, $2, now(), $3)
          ON CONFLICT (user_id) DO UPDATE
-             SET secret = excluded.secret, confirmed_at = now(), last_step = excluded.last_step",
+             SET secret = excluded.secret, confirmed_at = now(), last_step = excluded.last_step
+             WHERE $4 OR totp_credentials.confirmed_at IS NULL",
     )
     .bind(user.as_uuid())
     .bind(secret)
     .bind(i64::try_from(step).unwrap_or(i64::MAX))
-    .execute(state.db().pool())
+    .bind(replace)
+    .execute(&mut *tx)
     .await?;
+    if saved.rows_affected() == 0 {
+        return Err(AuthError::bad(
+            "totp_already_set",
+            "this account has an authenticator app already; sign in again with a code from it",
+        ));
+    }
+    tx.commit().await?;
     Ok(())
 }
 
@@ -328,8 +373,23 @@ async fn totp_setup_step(
     };
     let pending: PendingSetup =
         session::take_challenge(&state, body.challenge, TOTP_SETUP_KIND, None).await?;
-    save_totp(&state, pending.user, &pending.secret, step).await?;
-    login::complete(&state, pending.user, Method::PasswordTotp, pending.request).await
+    save_totp(
+        &state,
+        pending.user,
+        pending.epoch,
+        &pending.secret,
+        step,
+        false,
+    )
+    .await?;
+    login::complete(
+        &state,
+        pending.user,
+        pending.epoch,
+        Method::PasswordTotp,
+        pending.request,
+    )
+    .await
 }
 
 #[derive(Debug, Deserialize)]
@@ -354,8 +414,11 @@ async fn signup(
         ));
     }
     check_strength(&body.password)?;
-    // The email isn't verified: a magic link or a trusted OIDC provider can verify it later.
-    let account = users::create(&state, &email, &body.name, false).await?;
-    set(&state, account.id, &body.password).await?;
-    after_password(&state, account.id, &account.email, body.request).await
+    let phc = hash(&body.password).await?;
+    // The email isn't verified: a magic link can verify it later (`users::prove_email`).
+    let mut tx = state.db().pool().begin().await?;
+    let account = users::create_in(&mut tx, UserId::new(), &email, &body.name, false).await?;
+    store(&mut tx, account.id, &phc).await?;
+    tx.commit().await?;
+    after_password(&state, &account, body.request).await
 }
