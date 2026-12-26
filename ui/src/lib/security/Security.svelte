@@ -55,6 +55,8 @@
 
   async function refresh() {
     standing = await flow.standing(client);
+    // Said once, to whoever asks first: the outcome says why, wherever the app is.
+    if (standing.status.state === "unproven") requests.unproven();
   }
 
   onMount(() => {
@@ -94,9 +96,18 @@
     requests.cancel();
   }
 
-  // Approved (here, or while elsewhere in the app): show the keys.
+  function differs() {
+    opening = null;
+    void act(async () => {
+      await requests.differs();
+      await refresh();
+    });
+  }
+
+  // Approved (here, or while elsewhere in the app): show the keys. Ended another way: how to ask again.
   $effect(() => {
-    if (requests.outcome?.kind === "approved") {
+    const how = requests.outcome?.kind;
+    if (how === "approved" || how === "unproven") {
       opening = null;
       void act(refresh);
     }
@@ -221,7 +232,7 @@
       </p>
       <button class="btn primary" disabled={busy} onclick={setUp}><Icon name="lock" size={15} />{t("Set up encryption")}</button>
     </div>
-  {:else if phase === "needsDevice" || phase === "waiting" || phase === "removed" || phase === "mismatch"}
+  {:else if phase === "needsDevice" || phase === "unproven" || phase === "waiting" || phase === "removed" || phase === "mismatch"}
     <div class="set-group" data-testid="open-keys">
       <h3 class="set-title">{t("Open your encrypted workspaces")}</h3>
       {#if phase === "removed"}
@@ -247,6 +258,11 @@
                 {t("Approve there only if it's this one:")}
               </p>
               <p class="approval-code" aria-label={t("Code")}>{requests.myCode.slice(0, 3)} {requests.myCode.slice(3)}</p>
+              {#if requests.confirmed}
+                <p class="set-desc">{t("This device takes your keys once you approve it there.")}</p>
+              {:else}
+                <p class="set-desc">{t("Say here too whether both show the same code. If they don't, someone may be in between.")}</p>
+              {/if}
             {:else}
               <p class="set-label">{t("Waiting for another device")}</p>
               <p class="set-desc">
@@ -259,7 +275,14 @@
               </p>
             {/if}
             {#if requests.note}<p class="hint">{requests.note}</p>{/if}
-            <div class="button-row form-actions"><button class="btn ghost" onclick={cancelAsk}>{t("Cancel")}</button></div>
+            <div class="button-row form-actions">
+              {#if requests.myCode && !requests.confirmed}
+                <button class="btn" disabled={busy} onclick={differs}>{t("They're different")}</button>
+                <button class="btn primary" disabled={busy} onclick={() => act(() => requests.matches())}>{t("The codes match")}</button>
+              {:else}
+                <button class="btn ghost" onclick={cancelAsk}>{t("Cancel")}</button>
+              {/if}
+            </div>
           </div>
         {:else if opening === "words"}
           <form class="form-card" onsubmit={recover}>

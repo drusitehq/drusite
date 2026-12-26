@@ -37,9 +37,10 @@ Each workspace is one or the other, and its owners can convert it either way.
   removal, even with a copy of the database.
 - **A member forging edits.** Every entry is signed by the device that wrote it, and each device
   is certified by its person's account key, so history's "who changed this" holds even against
-  a member who has the workspace's key. (Where a page shows two people's answers to choose from,
-  the names beside them come from the page itself, so that an answer moved to a line of its own
-  keeps its writer. Someone who can edit the page could misstate those; history can't be.)
+  a member who has the workspace's key. The names beside two people's answers to choose from rest
+  on the same changes: what the page itself says of who wrote an answer is only used to find the
+  change where they did, and someone is named only if the line read just so when they had typed it.
+  Otherwise it says "Someone".
 - **The network**: TLS, and DPoP-bound tokens.
 
 **Not defended against:**
@@ -181,6 +182,8 @@ whole history and nobody needs a wrap per epoch.
   signs it, the device ID, the device's signing and encryption public keys, when it was made,
   and whether it's an agent token's (§6.9). Devices check every entry's signer against a
   certificate from that person's current or a previous key version.
+- **Agent token scope** (0.14.1): the account's signature over the user, the key version that signs it,
+  the token's ID and the workspaces it's for, sorted (§6.9).
 - **Key change**: a new key version, signed by the previous signing key, so the people you share
   with accept it without a warning.
 - **Earlier account keys sealed by the root key** (0.7.2): for each version before this one, its
@@ -224,12 +227,31 @@ Numeric comparison with a commitment, the pattern of Bluetooth pairing and ZRTP:
 2. The approving device sends a random nonce of its own.
 3. The new device reveals its nonce, and the approving device checks it against the commitment.
 4. Both show a six-digit code from HKDF-SHA256 (`drusite approval code v1`) over both keys and
-   both nonces. The person compares the codes and approves. The approving device then wraps the
-   root key to the new device (purpose 1) and certifies it.
+   both nonces. The person compares the codes, says on both devices that they match, and approves.
+   The approving device then wraps the root key to the new device (purpose 1), certifies it, and
+   signs a statement for it.
+
+**The statement** (0.14.1) is what the new device goes by, not the server, for whose account it joins:
+the user, the account's key version and signing key, the recovery key's public half, the new
+device's ID, and a hash of the whole exchange (`drusite approval transcript v1\0`, both devices' keys
+and both nonces). It's signed with the approving device's own key, which the compared code covers. The
+new device takes keys only when
+
+- the person said on it, too, that the codes match. If they differ, the approving device is told so by
+  the person, but could tell the new one only through the server;
+- the statement is signed by the device whose code it showed, and is of this exchange; and
+- the account the server gives has that signing key, or one that signed steps lead to from it (the
+  keys can be replaced in between).
+
+Otherwise it takes nothing, says so, and asks again. So approving needs 0.14.1 or later on both devices
+and the server.
 
 The approving device keeps the request as it was in step 2 (the device's ID, keys and commitment)
 from the moment it sends its nonce, and the revealed nonce from the moment it shows a code. It
 approves exactly those: if what the server gives it differs in anything, it refuses.
+
+The new device likewise keeps the approver's keys and nonce from the moment it reveals its own nonce,
+and shows its code to that one only.
 
 The new device is bound to its nonce before it sees the approver's, so a server in the middle
 gets one guess at a six-digit code, one in a million, rather than a search. A request lasts 30
@@ -399,6 +421,24 @@ edit, sending a sealed (or readable) snapshot that the server switches one docum
 Files are converted with their pages. Editing never stops. Turning it off sends readable
 snapshots back, and the server's own at-rest encryption takes over.
 
+**A file gets its key only where it really is.** A file is named by its hash, so someone who may write
+in the workspace can name one they haven't got (on a private page, say) on a page of theirs. The device
+that seals that page may well have the file, and its key there would give it to them. So before it
+seals documents, a device asks the server which of the files they name were put there by someone who had
+them (`POST …/encryption/files`; [how the server knows](../reference/security.md#on-the-server)), and
+writes keys there only. The rest stay without one: the page is converted all the same, the file doesn't
+open from it, and adding the file again puts that right. The server's word is enough for this: until the
+page is sealed, the server has the files itself. A file has one key wherever a device seals it, which
+opens that file and nothing else.
+
+- An app before 0.14.1 would write the key wherever a file is named. The server doesn't let one turn
+  encryption on, and tells it nothing of a conversion under way, so it leaves its part to other devices.
+- A server before 0.14.1 can't say where files are. It also gives any file of the workspace to any member
+  who names it, so keys beside those names give away nothing more, and a device converts as it used to.
+- In a workspace that's encrypted already, a device goes by what it knows itself. A file that came in
+  without a key (an import) gets one only in what this device wrote; and a published page's copy (§3)
+  takes a file along only if its block has the file's own key.
+
 **Turning it off takes proof.** If the server's word were enough, whoever runs it could have every
 device send its notes readable. So the owner's device makes a proof with the workspace's key (§5.9),
 and the server passes it on: in `GET …/encryption`, and in sync (`TurnedOff`) before it tells a device
@@ -419,6 +459,11 @@ keeps the proofs, for devices that were away.
 - The device that converts a document sends all of it, everyone's changes together. **Who wrote what**
   stays as it was recorded when each change was pushed, sealed and signed (§6.1). The server never saw
   the text, so, as for a sealed snapshot (§6.2), it takes a member who may edit at their word for the rest.
+- **Files after it's off** are given to those who can read a page that has them, and the server never saw
+  who had which. What shows it is the key each file had on the page, which the page's history keeps: the
+  server takes a page's word for a file once sealing the file with that key (§5.8) gives the ID beside
+  it, which nobody can write who hasn't had the file or its key. A file named without its own key
+  doesn't open from that page until it's added again.
 - **Turning it on**, a document is readable on the server until its turn. A device follows that only
   for documents the server already had readable, and for each only until it has seen it sealed; then
   never again without a proof. A page made meanwhile goes up sealed from the start. A device that
@@ -481,11 +526,12 @@ anywhere.
    key and an X-Wing encryption key (`drusite-e2ee`'s `token.rs`).
 3. It certifies the token's public keys with the account's signing key, as a device's (§5.3,
    with `agent` set), naming the token's ID as the device.
-4. It wraps each chosen workspace's current key to the token's encryption key (purpose 6).
-5. It sends the token's ID, the BLAKE3 hash of its text (how the server looks tokens up, as for
-   every access token), the certificate and the wraps. The server checks the certificate against
-   the account's current key, that the wraps are of each workspace's current epoch, and that the
-   person holds it.
+4. It signs which encrypted workspaces the token is for, with the same key (its scope, §5.3).
+5. It wraps each chosen workspace's current key to the token's encryption key (purpose 6).
+6. It sends the token's ID, the BLAKE3 hash of its text (how the server looks tokens up, as for
+   every access token), the certificate, the scope and the wraps. The server checks the certificate
+   and the scope against the account's current key, that the wraps are of each workspace's current
+   epoch, and that the person holds it.
 
 **On each request** the server looks the token up by its hash, as for any token, then derives the
 token's private keys from the token presented, opens its newest wrap of the workspace's key, walks
@@ -507,7 +553,10 @@ dropped with it. If a key doesn't unwrap, the call fails: nothing falls back to 
   never allows more than the person's role.
 - **Key changes**: the device that rotates a workspace's key (§6.3) also wraps the new key to
   every live token whose certificate it can check: against its person's pinned key, or for the
-  device's own account, against any version it holds, earlier ones included (§6.10). One left
+  device's own account, against any version it holds, earlier ones included (§6.10). And only if the
+  scope signed with it names that workspace: the server's word that it does isn't enough. A token made
+  before 0.14.1 has no scope, so it gets no new key: it works until a workspace's key is next replaced,
+  and Settings → Agents says to rotate it. One left
   out (by an older app, or a device approved after the person's keys were replaced and before
   0.7.2) gets the current key later from a device that may share it, and reads the epochs in
   between through the chain. A token's certificate stays at the version it was made under:
@@ -516,11 +565,13 @@ dropped with it. If a key doesn't unwrap, the call fails: nothing falls back to 
   makes the key due to rotate, without it.
 - **Visibility**: members see each token that can read their workspace, and whose it is. Every
   change it makes is in What agents changed, with its summary sealed under the workspace's key
-  (`drusite agent activity key v1`); the server can't undo one, so a member's device does. The
-  server lists what the call changed, in the clear, and the device doesn't take its word for it: it
-  undoes a call only if its summary was sealed for it, and only changes made within two minutes of
-  the call by a writer other than itself. Someone else's edit made in those same minutes could still
-  be named; an undo is an edit like any other, so history has what it took back.
+  (`drusite agent activity key v1`); the server can't undo one, so a member's device does. What the
+  call changed is sealed the same way (`drusite agent effects key v1`, 0.14.1) while the request runs,
+  bound to that call, and a device undoes only that. The server also lists it in the clear, for older
+  apps; a device from 0.14.1 doesn't read that, and doesn't undo a call from before. It also checks that
+  what's named was made within two minutes of the call by a writer other than itself, in case a server
+  kept the key from an agent's request. An undo is an edit like any other, so history has what it took
+  back.
   The server pages that list and filters it by agent, time and whether a change is undone, all of
   which it holds in the clear anyway. It can't search the sealed summaries: a member's device
   searches the ones it opens.
@@ -641,16 +692,14 @@ time an encrypted workspace opens in a browser.
   device writes there, though not what others sealed, which the device can't open either: a new
   device that doesn't show the pages you expect is a reason to stop. The same goes for a workspace you
   removed from the device and opened again, and after signing in as someone else.
-- **A new device takes its account's public keys from the server.** The code compared in §5.5 proves
-  the two devices to each other, not the account's keys. A server that swapped them would give the new
-  device an account of its own making, which opens none of your workspaces. Your own safety code
-  (Settings → Security) is the same on both devices if the keys are.
+- **A device opened with the recovery key takes its account's public keys from the server.** The words
+  open the root key, but don't say which account they're for, and the server knows the recovery key's
+  public half. A lying server could give the device an account of its own making, which opens none of
+  your workspaces. Your own safety code (Settings → Security) is the same as on your other devices if
+  the keys are. (Approving from another device proves it, §5.5.)
 - **Keys from before someone started over.** Their safety code covers the keys since. What their
   devices signed before is checked with keys the server names, as their new device can't vouch for
   the old ones.
-- **An agent token's workspaces are the server's to say.** Its certificate names the token, not what it
-  was made for, so a lying server that captured a token could ask a device for the key of another of
-  your workspaces for it. A device never gives a token a private or shared page's key.
 - **A change of mind.** If an owner turns encryption off and on again before it's done, a lying
   server that kept the proof can show it to a device that was away the whole time.
 - **A backup restored from before a key was replaced**, whose next replacement is made by another
@@ -673,8 +722,10 @@ time an encrypted workspace opens in a browser.
   `crates/drusite-e2ee/tests/vectors.rs` from a deterministic random source
   (`drusite-e2ee test vectors v1`), for every format above: wraps, the epoch chain, account keys,
   device certificates, key changes, earlier account keys, safety codes (both versions), approval
-  codes, recovery words, the proof that encryption was turned off, sealed entries, sealed files and padding. CI checks them natively on Linux, macOS and Windows and as wasm, so
-  every platform agrees byte for byte. Run `cargo test -p drusite-e2ee`.
+  codes and statements, agent tokens' scopes, sealed summaries and effects, recovery words, the proof
+  that encryption was turned off, sealed entries, sealed files and padding. CI checks them natively on
+  Linux, macOS and Windows and as wasm, so every platform agrees byte for byte. Run
+  `cargo test -p drusite-e2ee`.
 - **Properties** (`tests/props.rs`): seal then open round-trips; any changed byte, associated
   data, epoch or signer fails; padding round-trips; derived keys differ per document and epoch.
 - **Fuzz targets** (`crates/drusite-e2ee/fuzz`): every parser (sealed entry, file, identity,

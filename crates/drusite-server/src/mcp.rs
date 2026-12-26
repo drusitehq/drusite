@@ -30,6 +30,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::app::AppState;
+use crate::attachments::Read;
 use crate::auth::oauth::{issuer, mcp_resource};
 use crate::auth::tokens;
 use crate::auth::{AuthError, Authenticated};
@@ -557,11 +558,17 @@ impl Notes for ServerNotes {
             };
             return open_sealed_file(&self.state, user, ws, blob, sealed).await;
         }
-        // Standard: the workspace's own files only, as `user` (row-level security decides).
-        crate::attachments::read(&self.state, user, *ws.as_uuid(), blob)
+        // Standard: through a page agents see that has it, not only names it.
+        let blob = crate::storage::BlobId::parse(blob).ok_or_else(no_file)?;
+        let to = crate::files::For::Agent(user);
+        match crate::attachments::read(&self.state, to, *ws.as_uuid(), &blob)
             .await
             .map_err(server)?
-            .ok_or_else(no_file)
+        {
+            Read::File(bytes) => Ok(bytes.to_vec()),
+            Read::Missing => Err(no_file()),
+            Read::Later => Err(ToolError::Server(crate::attachments::NOT_READY.to_owned())),
+        }
     }
 
     async fn page(&self, agent: &Agent, ws: WorkspaceId, page: PageId) -> ToolResult<Page> {
@@ -792,9 +799,12 @@ struct ActivityItem {
     undone_at: Option<i64>,
     pages: Vec<Uuid>,
     /// In an end-to-end encrypted workspace (§6.9) the summary is sealed with the workspace's
-    /// key: the device opens it, and undoes the call itself, from `effects`.
+    /// key: the device opens it. So is what the call changed, which the device undoes itself.
+    /// (`effects` says the same in the clear, for apps before 0.14.1; none for calls before it.)
     #[serde(skip_serializing_if = "Option::is_none")]
     sealed_summary: Option<crate::e2ee::B64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sealed_effects: Option<crate::e2ee::B64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     effects: Option<serde_json::Value>,
 }
@@ -823,6 +833,7 @@ type ActivityPageRow = (
     OffsetDateTime,
     Option<OffsetDateTime>,
     bool,
+    Option<Vec<u8>>,
 );
 
 type ActivityRow = (
@@ -834,6 +845,7 @@ type ActivityRow = (
     OffsetDateTime,
     Option<OffsetDateTime>,
     bool,
+    Option<Vec<u8>>,
 );
 
 /// The workspace's keys a request has read, by version: a list of agent calls reads each key once
@@ -880,7 +892,8 @@ async fn list_activity(
         .await
         .map_err(AuthError::internal)?;
     let rows: Vec<ActivityRow> = sqlx::query_as(
-        "SELECT id, agent_name, tool, summary, effects, created_at, undone_at, e2ee
+        "SELECT id, agent_name, tool, summary, effects, created_at, undone_at, e2ee,
+                sealed_effects
          FROM agent_activity WHERE workspace_id = $1 ORDER BY created_at DESC LIMIT $2",
     )
     .bind(ws)
@@ -903,7 +916,7 @@ async fn activity_item(
     tx: &mut sqlx::PgConnection,
     keys: &mut Keys,
     ws: Uuid,
-    (id, agent, tool, sealed, effects_json, at, undone, e2ee): ActivityRow,
+    (id, agent, tool, sealed, effects_json, at, undone, e2ee, sealed_effects): ActivityRow,
 ) -> Result<ActivityItem, AuthError> {
     let (summary, sealed_summary) = if e2ee {
         (String::new(), Some(crate::e2ee::B64(sealed)))
@@ -932,6 +945,7 @@ async fn activity_item(
         pages,
         effects: e2ee.then_some(effects_json),
         sealed_summary,
+        sealed_effects: sealed_effects.map(crate::e2ee::B64),
     })
 }
 
@@ -1024,7 +1038,8 @@ async fn page_activity(
             limit + 1
         };
         let rows: Vec<ActivityPageRow> = sqlx::query_as(
-            "SELECT at_ms, id, agent_name, tool, summary, effects, created_at, undone_at, e2ee
+            "SELECT at_ms, id, agent_name, tool, summary, effects, created_at, undone_at, e2ee,
+                sealed_effects
              FROM agent_activity
              WHERE workspace_id = $1
                AND ($2::bigint IS NULL OR (at_ms, id) < ($2, $3))
@@ -1046,8 +1061,10 @@ async fn page_activity(
         .fetch_all(&mut *tx)
         .await?;
         let read_all = (rows.len() as i64) < batch;
-        for (at_ms, id, agent, tool, summary, effects, created, undone, e2ee) in rows {
-            let row = (id, agent, tool, summary, effects, created, undone, e2ee);
+        for (at_ms, id, agent, tool, summary, effects, created, undone, e2ee, sealed) in rows {
+            let row = (
+                id, agent, tool, summary, effects, created, undone, e2ee, sealed,
+            );
             let item = activity_item(&state, &mut tx, &mut keys, ws, row).await?;
             // A sealed summary can't be read here: the device searches it.
             let found = search.is_none_or(|words| {

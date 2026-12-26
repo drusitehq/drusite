@@ -174,8 +174,13 @@ async fn a_new_server_gets_everything_from_one_device() {
     assert_eq!(phone.file(&blob).await.len(), 300_000);
     assert_eq!(phone.handle(Command::Trash), mac.handle(Command::Trash));
     let versions = |d: &Device| {
-        let Response::History { history } = d.handle(Command::PageHistory { page: a, window: 0 })
-        else {
+        let Response::History { history } = d.handle(Command::PageHistory {
+            page: a,
+            window: 0,
+            before: None,
+            limit: None,
+            only_named: false,
+        }) else {
             panic!()
         };
         history.versions.len()
@@ -1026,12 +1031,18 @@ async fn chats_left_on_the_server_still_move_after_a_workspace_is_encrypted() {
             .map(|c| c.messages.into_iter().map(|m| m.text).collect::<Vec<_>>())
             .unwrap_or_default()
     };
-    let status = mac.api("GET", "ws/encryption", None).await.unwrap();
+    let status = mac
+        .api("GET", "ws/encryption?checks=files", None)
+        .await
+        .unwrap();
     assert_eq!(status["chatsLeft"], 1, "{status}");
     mac.supervisor.convert().await.unwrap();
     assert_eq!(here(&chat.to_string()), ["How much sugar?", "A kilo."]);
     assert_eq!(count(&s, "SELECT count(*) FROM ask_conversations").await, 0);
-    let status = mac.api("GET", "ws/encryption", None).await.unwrap();
+    let status = mac
+        .api("GET", "ws/encryption?checks=files", None)
+        .await
+        .unwrap();
     assert_eq!(status["chatsLeft"], 0, "{status}");
 }
 
@@ -1061,6 +1072,11 @@ async fn encryption_goes_on_and_off_while_two_people_write() {
     bob.supervisor.kick();
     eventually!(bob.workspaces().iter().any(|w| w.id == ws), "not listed");
     bob.handle(Command::SwitchWorkspace { workspace: ws });
+    // Each has a picture on the same page.
+    let pictures = mac.page(None, "Pictures", "start");
+    let hers_blob = mac.attach(pictures, b"PNG Ada's");
+    eventually!(bob.holds(pictures), "no page of pictures");
+    let his_blob = bob.attach(pictures, b"PNG Bob's");
     let both = [(&mac, "Ada"), (&bob, "Bob")];
     let encrypted = |d: &Device| {
         let all = d.workspaces();
@@ -1105,7 +1121,10 @@ async fn encryption_goes_on_and_off_while_two_people_write() {
                     for (d, _) in both {
                         last.push(d.supervisor.convert().await);
                     }
-                    let status = mac.api("GET", "ws/encryption", None).await.unwrap();
+                    let status = mac
+                        .api("GET", "ws/encryption?checks=files", None)
+                        .await
+                        .unwrap();
                     status["converting"].is_null() && both.iter().all(|(d, _)| encrypted(d) == on)
                 },
                 "{at}: converting {last:?}, Ada {} {:?}, Bob {} {:?}",
@@ -1127,4 +1146,13 @@ async fn encryption_goes_on_and_off_while_two_people_write() {
             }
         }
     }
+    // The pictures came through every turn, for a device that never had them.
+    let new = Device::new();
+    new.sign_in(&f.url, BOB, false).await;
+    new.supervisor.kick();
+    eventually!(new.workspaces().iter().any(|w| w.id == ws), "not listed");
+    new.handle(Command::SwitchWorkspace { workspace: ws });
+    eventually!(new.holds(pictures), "no page of pictures");
+    assert_eq!(new.file(&hers_blob).await, b"PNG Ada's");
+    assert_eq!(new.file(&his_blob).await, b"PNG Bob's");
 }

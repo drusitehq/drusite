@@ -3,6 +3,8 @@
 //! Attachments on this device: files kept in the store by the BLAKE3 hash of their content,
 //! sent to the server and fetched from it by the sync driver.
 
+use std::collections::{BTreeSet, HashMap};
+
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use drusite_model::BlockKind;
@@ -126,6 +128,69 @@ fn set_entry_file(
     Ok(())
 }
 
+/// Which references to files get a key ([`Core::seal_files`]).
+pub(crate) enum Seal<'a> {
+    /// Of each document, these files.
+    In(&'a HashMap<uuid::Uuid, BTreeSet<String>>),
+    /// These files, where this device put them.
+    Ours(&'a BTreeSet<String>),
+}
+
+impl Seal<'_> {
+    fn looks_at(&self, doc: &uuid::Uuid) -> bool {
+        match self {
+            Self::In(docs) => docs.contains_key(doc),
+            Self::Ours(_) => true,
+        }
+    }
+
+    fn takes(
+        &self,
+        store: &crate::store::Store,
+        doc: &uuid::Uuid,
+        blob: &str,
+        writer: Option<u64>,
+    ) -> bool {
+        match self {
+            Self::In(docs) => docs.get(doc).is_some_and(|files| files.contains(blob)),
+            Self::Ours(files) => {
+                files.contains(blob)
+                    && writer.is_some_and(|w| store.is_own_peer(&doc.to_string(), w))
+            }
+        }
+    }
+}
+
+/// The key of each file sealed in one go.
+#[derive(Default)]
+struct Keys(HashMap<String, drusite_model::SealedFile>);
+
+impl Keys {
+    /// The file's key: the one this device knows, if it's right, or a new one. None if the file
+    /// isn't here.
+    fn of(
+        &mut self,
+        store: &mut crate::store::Store,
+        ws: &uuid::Uuid,
+        blob: &str,
+    ) -> Result<Option<drusite_model::SealedFile>, ApiError> {
+        if let Some(r) = self.0.get(blob) {
+            return Ok(Some(r.clone()));
+        }
+        let Some(bytes) = store.blob(blob)? else {
+            return Ok(None);
+        };
+        let known = crate::e2ee::file_ref(store, blob)?
+            .filter(|r| crate::e2ee::seal_for_upload(ws, r, &bytes).is_ok());
+        let r = match known {
+            Some(r) => r,
+            None => crate::e2ee::seal_new_file(store, ws, blob, &bytes)?,
+        };
+        self.0.insert(blob.to_owned(), r.clone());
+        Ok(Some(r))
+    }
+}
+
 /// The ID of a file's content.
 pub fn blob_id(bytes: &[u8]) -> String {
     blake3::hash(bytes).to_hex().to_string()
@@ -189,16 +254,14 @@ impl Core {
         } else {
             mime.trim().to_ascii_lowercase()
         };
+        // Sent (again) whether or not the server has it: that's how it knows this person does, and an
+        // encrypted workspace's may have it under another key only.
+        self.store.set_blob_pending(&blob)?;
         // In an end-to-end encrypted workspace, sealed at once with a key of its own, which the
         // block carries (docs/phase11.md §7.1).
         let ws = *self.workspace.id().as_uuid();
         let sealed = if crate::e2ee::is_encrypted(&self.store, &ws)? {
-            Some(crate::e2ee::seal_new_file(
-                &mut self.store,
-                &ws,
-                &blob,
-                bytes,
-            )?)
+            Keys::default().of(&mut self.store, &ws, &blob)?
         } else {
             None
         };
@@ -276,18 +339,22 @@ impl Core {
         }
         // An encrypted workspace: only sealed files go up. Files that came in without a key (an
         // import, the Markdown folder) get one first, in their blocks.
-        let missing: Vec<String> = pending
+        let missing: BTreeSet<String> = pending
             .iter()
             .filter(|b| {
-                crate::e2ee::file_ref(&self.store, b)
-                    .ok()
-                    .flatten()
-                    .is_none()
+                !self.unnamed_blobs.contains(*b)
+                    && crate::e2ee::file_ref(&self.store, b)
+                        .ok()
+                        .flatten()
+                        .is_none()
             })
             .cloned()
             .collect();
         if !missing.is_empty() {
-            self.seal_attachment_blocks(&missing)?;
+            // Where this device put them, and nowhere else: someone else may have named one.
+            let sealed = self.seal_files(&Seal::Ours(&missing))?;
+            self.unnamed_blobs
+                .extend(missing.into_iter().filter(|b| !sealed.contains(b)));
         }
         Ok(pending
             .into_iter()
@@ -372,15 +439,23 @@ impl Core {
         Ok(found)
     }
 
-    /// Gives the attachment blocks of `blobs` (files without a key yet) a key of their own each,
-    /// sealing the files, so they can go to an encrypted workspace's server.
-    pub(crate) fn seal_attachment_blocks(&mut self, blobs: &[String]) -> Result<(), ApiError> {
+    /// Gives files without a key yet one of their own, in the blocks, icons and covers `which` says,
+    /// so they can go to an encrypted workspace's server. The key opens the file for everyone who
+    /// reads it there, and anyone may name any file in a page of theirs: so never just because a page
+    /// names a file this device has. A file has the same key wherever it's sealed here: whoever may
+    /// read it in one place learns no more from the key in another.
+    pub(crate) fn seal_files(&mut self, which: &Seal<'_>) -> Result<BTreeSet<String>, ApiError> {
         let ws = *self.workspace.id().as_uuid();
+        let mut keys = Keys::default();
         let mut changed_pages = Vec::new();
         for id in self.store.docs(crate::store::DocKind::Page)? {
             let Ok(page_id) = id.parse::<drusite_model::PageId>() else {
                 continue;
             };
+            let doc = *page_id.as_uuid();
+            if !which.looks_at(&doc) {
+                continue;
+            }
             // An open page is edited where it is; any other is loaded and saved.
             let mut loaded = None;
             if !self.open.contains_key(&page_id) {
@@ -397,17 +472,16 @@ impl Core {
             let mut changed = false;
             for block in page.blocks()? {
                 if let Some((blob, None)) = block_file(&block.kind)
-                    && blobs.iter().any(|b| b == blob)
-                    && let Some(bytes) = self.store.blob(blob)?
+                    && which.takes(&self.store, &doc, blob, page.file_writer(block.id))
+                    && let Some(r) = keys.of(&mut self.store, &ws, blob)?
                 {
-                    let r = crate::e2ee::seal_new_file(&mut self.store, &ws, blob, &bytes)?;
                     page.set_kind(block.id, &with_sealed(&block.kind, Some(r)))?;
                     changed = true;
                 }
             }
             if changed {
                 self.store.save_page(page, at)?;
-                changed_pages.push(*page_id.as_uuid());
+                changed_pages.push(doc);
             }
         }
         for doc in changed_pages {
@@ -415,17 +489,17 @@ impl Core {
         }
         // Icons and covers, in the pages' entries, and the icon library's.
         let mut entries = false;
-        for (which, file) in entry_files(&self.workspace) {
+        for (entry, file) in entry_files(&self.workspace) {
+            let (doc, writer) = self.entry_at(&entry);
             if file.sealed.is_none()
-                && blobs.contains(&file.blob)
-                && let Some(bytes) = self.store.blob(&file.blob)?
+                && which.takes(&self.store, &doc, &file.blob, writer)
+                && let Some(r) = keys.of(&mut self.store, &ws, &file.blob)?
             {
-                let r = crate::e2ee::seal_new_file(&mut self.store, &ws, &file.blob, &bytes)?;
                 let sealed = drusite_model::PageFile {
                     sealed: Some(r),
                     ..file
                 };
-                set_entry_file(&mut self.workspace, which, sealed)?;
+                set_entry_file(&mut self.workspace, entry, sealed)?;
                 entries = true;
             }
         }
@@ -435,7 +509,37 @@ impl Core {
         if let Some(notify) = &self.on_change {
             notify();
         }
-        Ok(())
+        Ok(keys.0.into_keys().collect())
+    }
+
+    /// The document an icon or cover is in (the workspace's, or a restricted tree), and who set it.
+    pub(crate) fn entry_at(&self, entry: &EntryFile) -> (uuid::Uuid, Option<u64>) {
+        let ws = &self.workspace;
+        match entry {
+            EntryFile::Icon(p) => (self.container_of(*p.as_uuid()), ws.icon_writer(*p)),
+            EntryFile::Cover(p) => (self.container_of(*p.as_uuid()), ws.cover_writer(*p)),
+            EntryFile::Library(i) => (*ws.id().as_uuid(), ws.library_icon_writer(&i.id)),
+        }
+    }
+
+    /// Whether `key`, which a block carries for its file, really is that file's: the block has it
+    /// from someone who has the file. Checked once for each, with the file here.
+    pub(crate) fn is_files_key(&self, blob: &str, key: &drusite_model::SealedFile) -> bool {
+        let known = (blob.to_owned(), key.clone());
+        let mut keys = self
+            .true_keys
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if keys.contains(&known) {
+            return true;
+        }
+        let ws = *self.workspace.id().as_uuid();
+        let right = matches!(self.store.blob(blob), Ok(Some(bytes))
+            if crate::e2ee::seal_for_upload(&ws, key, &bytes).is_ok());
+        if right {
+            keys.insert(known);
+        }
+        right
     }
 
     /// The blocks showing `blobs` lose their keys: their workspace is being decrypted
@@ -617,6 +721,7 @@ impl Core {
             ));
         }
         self.store.put_blob(blob, bytes, true)?;
+        self.gone_blobs.remove(blob);
         (self.events)(Event::AttachmentArrived {
             blob: blob.to_owned(),
         });
@@ -626,6 +731,7 @@ impl Core {
     /// Gives up on fetching a file (the server doesn't have it).
     pub fn attachment_unavailable(&mut self, blob: &str) {
         self.wanted_blobs.remove(blob);
+        self.gone_blobs.insert(blob.to_owned());
     }
 }
 
@@ -737,6 +843,13 @@ mod tests {
         );
         core.attachment_uploaded(&blob).unwrap();
         assert!(core.attachments_to_upload().unwrap().is_empty());
+        // Added again, it goes up again: that's how the server knows this person has it.
+        core.attach("beach.jpg", "", b"jpeg bytes").unwrap();
+        assert_eq!(
+            core.attachments_to_upload().unwrap(),
+            std::slice::from_ref(&blob)
+        );
+        core.attachment_uploaded(&blob).unwrap();
 
         // One that isn't here is wanted, and arrives only if it's the right file.
         let other = blake3::hash(b"other").to_hex().to_string();
@@ -844,5 +957,73 @@ mod tests {
             core.workspace.icon(page).unwrap(),
             Some(drusite_model::PageIcon::Image { file })
         );
+    }
+
+    /// A file that came in without a key (an import) gets one where this device put it, to go up to
+    /// an encrypted workspace. Someone who knows its hash may have named it elsewhere: there it gets
+    /// none, since that would give them the file.
+    #[test]
+    fn a_file_gets_its_key_only_where_this_device_put_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut core =
+            Core::open(dir.path(), &StoreKey::generate().unwrap(), Box::new(|_| {})).unwrap();
+        let ws = core.workspace_id();
+        core.mark_workspace_encrypted(ws).unwrap();
+        let mut page = |title: &str| {
+            let Response::PageCreated { page } = core
+                .handle(Command::CreatePage {
+                    parent: None,
+                    title: title.into(),
+                    placed: false,
+                })
+                .unwrap()
+            else {
+                panic!()
+            };
+            page.id
+        };
+        let (ours, theirs) = (page("Ours"), page("Theirs"));
+        let blob = super::blob_id(b"map");
+        let names_it = |sealed| BlockKind::Attachment {
+            blob: blob.clone(),
+            name: "map.png".into(),
+            mime: "image/png".into(),
+            size: 3,
+            sealed,
+        };
+        // Theirs, as it comes from the server; and on our page too.
+        for id in [theirs, ours] {
+            let (mut copy, _) = core.store.load_page(id).unwrap();
+            let before = copy.version();
+            copy.insert_block_after(None, names_it(None)).unwrap();
+            let (mut here, mut at) = core.store.load_page(id).unwrap();
+            here.import(&copy.export_updates(&before).unwrap()).unwrap();
+            core.store.save_page(&here, &mut at).unwrap();
+        }
+        core.store.put_blob(&blob, b"map", false).unwrap();
+        assert!(core.attachments_to_upload().unwrap().is_empty());
+
+        // As an import puts it.
+        let (mut page, mut at) = core.store.load_page(ours).unwrap();
+        page.insert_block_after(None, names_it(None)).unwrap();
+        core.store.save_page(&page, &mut at).unwrap();
+        core.changed(*ours.as_uuid());
+        assert_eq!(
+            core.attachments_to_upload().unwrap(),
+            std::slice::from_ref(&blob)
+        );
+        let keys = |id| -> Vec<bool> {
+            let (page, _) = core.store.load_page(id).unwrap();
+            let blocks = page.blocks().unwrap();
+            blocks
+                .iter()
+                .filter_map(|b| super::block_file(&b.kind))
+                .map(|(_, key)| key.is_some())
+                .collect()
+        };
+        assert_eq!(keys(theirs), [false]);
+        let mut both = keys(ours);
+        both.sort_unstable();
+        assert_eq!(both, [false, true]);
     }
 }

@@ -41,6 +41,8 @@ use crate::app::AppState;
 use crate::auth::tokens::{self, GrantId};
 use crate::auth::{AuthError, Authenticated};
 
+/// The most an approving device's statement can be: it has one public encryption key in it.
+const MAX_STATEMENT: usize = 4096;
 /// How long a device has to be approved after it asks.
 const APPROVAL_TTL: Duration = Duration::minutes(30);
 /// A wrapped 32-byte key: format, suite, encapsulated key, key and tag.
@@ -245,6 +247,9 @@ struct KeyChangeView {
 struct DeviceWrap {
     certificate: B64,
     root_wrapped: B64,
+    /// What the device that approved this one said of the account, for this one to check.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    statement: Option<B64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -253,6 +258,9 @@ struct Approval {
     certificate: B64,
     /// The account's root key, wrapped to the device.
     root_wrapped: B64,
+    /// What this device tells the new one about the account, signed (apps from 0.14.1).
+    #[serde(default)]
+    statement: Option<B64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -321,10 +329,21 @@ async fn get_keys(
     .bind(row.version)
     .fetch_all(&mut *tx)
     .await?;
+    // Of the version it was approved at: the keys can be replaced before the device takes them.
+    let statement: Option<Vec<u8>> = sqlx::query_scalar(
+        "SELECT statement FROM e2ee_device_keys
+         WHERE grant_id = $1 AND user_id = $2 AND statement IS NOT NULL
+         ORDER BY version DESC LIMIT 1",
+    )
+    .bind(me)
+    .bind(user)
+    .fetch_optional(&mut *tx)
+    .await?;
     tx.commit().await?;
     let device = devices.iter().find(|d| d.0 == me).map(|d| DeviceWrap {
         certificate: B64(d.5.clone()),
         root_wrapped: B64(d.6.clone()),
+        statement: statement.map(B64),
     });
     let view = KeysView {
         version: row.version,
@@ -921,15 +940,11 @@ async fn ask_approval(
     let user = *auth.user.as_uuid();
     let me = auth.grant.0;
     let mut tx = state.db().as_user(auth.user).await?;
-    let cur = current(&mut tx, user, false)
+    // A device listed as holding the keys may ask too: approved, it takes them only if it can check
+    // whose they are, and asks again otherwise.
+    current(&mut tx, user, false)
         .await?
         .ok_or_else(|| AuthError::bad("no_keys", "this account has no encryption keys yet"))?;
-    if holds(&mut tx, me, cur.version).await? {
-        return Err(AuthError::bad(
-            "has_keys",
-            "this device already has your keys",
-        ));
-    }
     sqlx::query("DELETE FROM e2ee_device_approvals WHERE grant_id = $1")
         .bind(me)
         .execute(&mut *tx)
@@ -1261,13 +1276,21 @@ async fn approve(
         ));
     }
     check_wrapped(&body.root_wrapped.0)?;
+    if body
+        .statement
+        .as_ref()
+        .is_some_and(|s| s.0.len() > MAX_STATEMENT)
+    {
+        return Err(AuthError::bad("bad_approval", "that statement is too long"));
+    }
     let root_wrapped = body.root_wrapped.0.clone();
     sqlx::query(
-        "INSERT INTO e2ee_device_keys (grant_id, user_id, version, certificate, root_wrapped, how, approved_by)
-         VALUES ($1, $2, $3, $4, $5, 'approval', $6)
+        "INSERT INTO e2ee_device_keys (grant_id, user_id, version, certificate, root_wrapped, how,
+             approved_by, statement)
+         VALUES ($1, $2, $3, $4, $5, 'approval', $6, $7)
          ON CONFLICT (grant_id, version) DO UPDATE
          SET certificate = excluded.certificate, root_wrapped = excluded.root_wrapped,
-             how = 'approval', approved_by = excluded.approved_by",
+             how = 'approval', approved_by = excluded.approved_by, statement = excluded.statement",
     )
     .bind(row.2)
     .bind(user)
@@ -1275,6 +1298,7 @@ async fn approve(
     .bind(&body.certificate.0)
     .bind(&root_wrapped)
     .bind(me)
+    .bind(body.statement.as_ref().map(|s| &s.0))
     .execute(&mut *tx)
     .await?;
     sqlx::query("UPDATE e2ee_device_approvals SET state = 'approved' WHERE id = $1")

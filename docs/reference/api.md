@@ -14,7 +14,7 @@ the web app's cookie.
 | Path | |
 |---|---|
 | `GET /healthz`, `GET /readyz` | [Health checks](../self-hosting/observability.md#health-checks) |
-| `GET /api/v1/version` | `{"version": "0.14.0", "protocol": 2}`; stable |
+| `GET /api/v1/version` | `{"version": "0.14.1", "protocol": 2}`; stable |
 | `GET /api/v1/auth/methods` | The sign-in methods that are on |
 | `/p/<token>` | A [published page](../self-hosting/publish.md), when published pages have no host of their own |
 | `/robots.txt` | For crawlers |
@@ -40,7 +40,10 @@ encrypted workspaces, and the key work devices do for each other. The protocol i
 `crates/drusite-proto`.
 
 Attachments go over plain HTTP beside it, under `/api/v1/workspaces/<id>/…`, bounded by
-`[attachments] max_bytes` rather than the request timeout.
+`[attachments] max_bytes` rather than the request timeout. `PUT …/attachments/<hash>` sends a file;
+`GET` answers with it if a page the asker can read has it
+([who gets a file](security.md#on-the-server)), else 404. It answers 503 (`not_ready`) while the
+server is still going through a workspace's pages after the update to 0.14.1: ask again.
 
 ## Workspaces and features
 
@@ -52,7 +55,7 @@ Attachments go over plain HTTP beside it, under `/api/v1/workspaces/<id>/…`, b
 | `PUT …/pages/<page>/access/groups`, `DELETE …/access/groups/<group>` | [Sharing a page with a group](../using/workspaces.md#sharing-a-page-with-a-group): `{"id": "<group>"}` or `{"provider", "group"}` for a directory group, with a `role` |
 | `POST /api/v1/workspaces/<id>/unknown-documents` | Which of the documents a device names this server doesn't have at all, for anyone. It lost those, so the device keeps its copies and sends them again |
 | `/api/v1/workspaces/<id>/share-groups`, `…/<group>`, `…/<group>/members`, `…/<group>/members/<user>` | The groups a workspace's pages can be shared with; owners make, rename and delete its own, and put members in them |
-| `/api/v1/workspaces/<id>/encryption` | Converting a workspace to [end-to-end encrypted](../security/e2ee.md) |
+| `/api/v1/workspaces/<id>/encryption` | Converting a workspace to [end-to-end encrypted](../security/e2ee.md): `GET …?checks=files` says how far it is, and `POST …/encryption/files` which of the files that documents name are really there |
 | `/api/v1/workspaces/<id>/group-mappings`, `…/<mapping>`, `…/members/<user>/keep`, `…/membership-events` | [Roles from groups](../self-hosting/groups.md): a workspace's mappings (owners), with who waits for approval in an encrypted workspace; keeping a member whatever their groups say; and what groups changed |
 | `POST /api/v1/workspaces/<id>/group-mappings/approve` | An owner approves people a group would add to an encrypted workspace: `{"users": [...]}` or `{"mapping": "<id>"}` for everyone it would add |
 | `/api/v1/admin`, `/api/v1/admin/groups`, `…/groups/grants`, `…/groups/<provider>/<group>`, `/api/v1/admin/accounts`, `…/accounts/<user>/refresh` | The server's admins (`admin_groups`): whether you're one, the groups and whom they're opened to, taking a group out of every workspace, and an account's groups |

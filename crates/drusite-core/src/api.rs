@@ -154,6 +154,11 @@ pub enum Command {
         approval: String,
         account_signing: String,
     },
+    /// The person says the approving device shows `code`, the waiting device's, too. Until then
+    /// this device takes no keys. Answered with [`Response::Done`].
+    E2eeConfirmCode {
+        code: String,
+    },
     /// An approving device takes up a request. Answered with [`Response::E2eeBody`]: the body
     /// for `…/approvals/{id}/answer`.
     E2eeAnswer {
@@ -203,14 +208,13 @@ pub enum Command {
         items: String,
     },
     /// Undoes an agent's call through the server in an end-to-end encrypted workspace, here
-    /// (the server can't): `id`, `sealed_summary` and `effects` are the call's, as the server
-    /// lists it. Refused unless what it says was changed was changed when that call was made.
+    /// (the server can't): `id` and `sealed_effects` are the call's, as the server lists it.
+    /// Refused unless they were sealed with the workspace's key for that call.
     /// The undo syncs like any edit. Answered with [`Response::Done`]; then the UI tells the
     /// server (`POST ws/agent-activity/<id>/undone`).
     UndoSealedAgentCall {
         id: String,
-        sealed_summary: Option<String>,
-        effects: String,
+        sealed_effects: Option<String>,
     },
     /// Moves a page in an end-to-end encrypted workspace (Private, Shared, or back to the
     /// workspace), done by this device since the server can't. Answered with
@@ -290,19 +294,36 @@ pub enum Command {
         workspace: drusite_model::WorkspaceId,
         force: bool,
     },
-    /// A page's versions, newest first, grouped by `window` seconds (0: every change).
-    /// Answered with [`Response::History`].
+    /// A page's versions, newest first, grouped by `window` seconds (0: every change). They come
+    /// in parts, as there can be very many. Answered with [`Response::History`], which says
+    /// whether there are earlier ones.
     PageHistory {
         page: PageId,
         window: u32,
+        /// The versions before this one (the last one's ID of the part before); the newest without.
+        #[serde(default)]
+        #[specta(optional)]
+        before: Option<String>,
+        /// How many at most: 50 unless given, and never more than 200. It can be fewer, also when
+        /// there are earlier ones.
+        #[serde(default)]
+        #[specta(optional)]
+        limit: Option<u32>,
+        /// Only those with a name, however old.
+        #[serde(default)]
+        #[specta(optional)]
+        only_named: bool,
     },
     /// Version `version` of a page as it looked, with what changed since `compare` (another
-    /// version's ID) highlighted; nothing is highlighted without one. Answered with
-    /// [`Response::Version`].
+    /// version's ID) highlighted, or else since the version before it in the list grouped by
+    /// `window`; nothing is highlighted without either. Answered with [`Response::Version`].
     PageVersion {
         page: PageId,
         version: String,
         compare: Option<String>,
+        #[serde(default)]
+        #[specta(optional)]
+        window: Option<u32>,
     },
     /// Puts a page back to how it was at `version`, as a new edit that history keeps.
     RestoreVersion {
@@ -2161,6 +2182,8 @@ pub enum ErrorCode {
     NotHere,
     /// The Markdown folder holds another workspace's pages.
     OtherWorkspace,
+    /// A device asking to be approved showed its code to another device already: it asks again.
+    OtherApprover,
     Internal,
 }
 
@@ -2187,6 +2210,10 @@ pub enum E2eeStatus {
     /// What this device holds doesn't follow from the server's keys: they were reset elsewhere,
     /// or aren't what they claim.
     Mismatch,
+    /// The device was approved, but nothing the approving device signed says for which account:
+    /// it (or the server) is older than 0.14.1, or the server isn't honest. No keys were taken, and
+    /// the device asks again. Said once; then it's [`Self::NeedsDevice`].
+    Unproven,
 }
 
 /// Someone whose account keys this device knows (docs/phase11.md §3.6), for safety codes.

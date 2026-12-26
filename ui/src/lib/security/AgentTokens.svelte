@@ -36,6 +36,8 @@
     kind: "token" | "oauth";
     access: Access;
     encryptedWorkspaces: string[];
+    /** Made before 0.14.1: devices give it no new keys. */
+    unsigned?: boolean;
     tokenHint?: string;
     createdAt: number;
     lastUsedAt: number | null;
@@ -287,6 +289,11 @@
           <p class="token-meta">
             {t("Created {date}", { date: day(a.createdAt) })} · {a.lastUsedAt ? t("Last used {when}", { when: ago(a.lastUsedAt) }) : t("Never used")}
           </p>
+          {#if a.unsigned && !a.expired}
+            <p class="hint" data-testid="token-old">
+              {t("Made by an older Drusite: it stops working when an encrypted workspace's key is next replaced. Rotate it to keep it working.")}
+            </p>
+          {/if}
           <div class="token-actions">
             {#if !a.expired}
               <button class="btn small ghost" onclick={() => openEdit(a)}><Icon name="sliders-horizontal" size={14} />{t("Edit permissions")}</button>

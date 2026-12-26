@@ -31,6 +31,8 @@ use uuid::Uuid;
 use super::render::{self, Links, Nav, PageDoc};
 use super::{plausible_token, token_hash};
 use crate::app::AppState;
+use crate::attachments::Read;
+use crate::files::For;
 use crate::storage::{Apart, BlobId};
 use crate::sync::store;
 
@@ -209,6 +211,20 @@ fn not_found() -> Response {
             (header::CACHE_CONTROL, "no-store"),
         ],
         BODY.as_str(),
+    )
+        .into_response()
+}
+
+/// A file that may be found once the server has gone through the pages from before an update.
+fn not_yet() -> Response {
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        [
+            (header::RETRY_AFTER, "60"),
+            (header::CONTENT_TYPE, "text/plain; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        "This file isn't ready yet. Try again in a minute.\n",
     )
         .into_response()
 }
@@ -1069,22 +1085,14 @@ async fn file_response(
                 state.blobs().get_sealed(ws, &address).await?
             }
         } else {
-            let Some((version, address)) =
-                crate::attachments::find_blob(state, &mut tx, live.ws, &blob).await?
-            else {
-                return Ok(None);
-            };
-            let key = state
-                .keys()
-                .version(
-                    &mut tx,
-                    WorkspaceId::from_uuid(live.ws),
-                    u32::try_from(version).unwrap_or(0),
-                )
-                .await?;
             tx.commit().await?;
-            let address = BlobId::parse(&address).ok_or_else(|| anyhow::anyhow!("bad address"))?;
-            state.blobs().get(&key, &address).await?
+            // This page names it, but anyone may name any file: it's shown if whoever put it on
+            // this page had it.
+            match crate::attachments::read(state, For::Shown(target), live.ws, &blob).await? {
+                Read::File(bytes) => bytes,
+                Read::Missing => return Ok(None),
+                Read::Later => return Ok(Some(not_yet())),
+            }
         };
         let content_type = if image {
             mime.to_ascii_lowercase()

@@ -289,6 +289,9 @@ pub async fn work_for(state: &AppState, user: UserId, ws: Uuid) -> Result<Vec<Ke
     Ok(out)
 }
 
+/// A token, its person, the account key version its certificate is by, the certificate and its scope.
+type TokenRow = (Uuid, Uuid, i32, Vec<u8>, Option<Vec<u8>>);
+
 /// The live agent tokens that may hold `container` of `ws`: not revoked or run out, of a member
 /// who is still in it, given the container's key before (they hold a wrap of some epoch), and
 /// still naming the workspace. With `lacking`, only those without a wrap of that epoch. Each one's
@@ -303,8 +306,8 @@ async fn live_tokens(
         // Tokens read only what everyone in the workspace can.
         return Ok(Vec::new());
     }
-    let rows: Vec<(Uuid, Uuid, i32, Vec<u8>)> = sqlx::query_as(
-        "SELECT t.grant_id, t.user_id, t.version, t.certificate
+    let rows: Vec<TokenRow> = sqlx::query_as(
+        "SELECT t.grant_id, t.user_id, t.version, t.certificate, t.scope
          FROM e2ee_token_certificates t
          JOIN oauth_grants g ON g.id = t.grant_id
          JOIN workspace_members m ON m.workspace_id = $1 AND m.user_id = t.user_id
@@ -324,11 +327,12 @@ async fn live_tokens(
     Ok(rows
         .into_iter()
         .map(
-            |(grant, user, version, certificate)| drusite_proto::DeviceCertificate {
+            |(grant, user, version, certificate, scope)| drusite_proto::DeviceCertificate {
                 device: grant.as_bytes().to_vec(),
                 user: user.as_bytes().to_vec(),
                 account_version: u32::try_from(version).unwrap_or_default(),
                 certificate,
+                scope: scope.unwrap_or_default(),
             },
         )
         .collect())

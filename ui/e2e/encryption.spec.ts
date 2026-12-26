@@ -17,7 +17,7 @@ for (const width of [1280, 390]) {
       core.setAccount({ server: "https://notes.example.test/", email: "ada@example.test", phase: "online", message: null, serverVersion: "1.2.1" });
       const handle = core.handle.bind(core);
       core.handle = async (command) => {
-        if (command.type === "api" && command.path === "ws/encryption") {
+        if (command.type === "api" && command.path === "ws/encryption?checks=files") {
           const status = { encryption: "standard", converting: null, documents: 2, documentsLeft: 0, treesLeft: 0, filesLeft: 0, withoutKeys: [], agents: [] };
           return { type: "api", body: JSON.stringify(status) };
         }

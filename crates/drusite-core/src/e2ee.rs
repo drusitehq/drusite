@@ -147,6 +147,70 @@ struct Waiting {
     device_signing: [u8; 32],
     device_encryption: [u8; 32],
     nonce: [u8; 32],
+    /// The device whose code this one showed. From then on, only its word on the account counts.
+    #[serde(default)]
+    approver: Option<Approver>,
+    /// The person said that device shows the same code.
+    #[serde(default)]
+    confirmed: bool,
+}
+
+/// The approving device as it was when this one revealed its nonce and showed a code.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Approver {
+    signing: [u8; 32],
+    encryption: Vec<u8>,
+    nonce: [u8; 32],
+}
+
+impl Waiting {
+    /// `f` with both devices as this one sees them: this one, then the approver.
+    fn with_sides<T>(
+        &self,
+        approver: &Approver,
+        f: impl FnOnce(Side<'_>, Side<'_>) -> T,
+    ) -> Result<T, ApiError> {
+        let mine = SigningKeyPair::from_seed(&self.device_signing).public();
+        let my_encryption = EncryptionKeyPair::from_seed(&self.device_encryption);
+        let theirs = EncryptionPublic::from_bytes(&approver.encryption).map_err(crypto)?;
+        Ok(f(
+            Side {
+                signing: &mine,
+                encryption: my_encryption.public(),
+            },
+            Side {
+                signing: &SigningPublic(approver.signing),
+                encryption: &theirs,
+            },
+        ))
+    }
+
+    fn code(&self, approver: &Approver) -> Result<String, ApiError> {
+        self.with_sides(approver, |mine, theirs| {
+            sas::code(mine, theirs, &self.nonce, &approver.nonce)
+        })
+    }
+
+    /// What the approving device says of the account, if it's the one whose code the person
+    /// compared, and it says it of this exchange. `None` leaves the server's word alone, which
+    /// isn't enough: it could be an account the server made.
+    fn told(
+        &self,
+        bytes: Option<&str>,
+        user: &[u8; 16],
+        device: &[u8; 16],
+    ) -> Result<Option<sas::Statement>, ApiError> {
+        let (Some(approver), Some(bytes)) = (&self.approver, bytes) else {
+            return Ok(None);
+        };
+        let transcript = self.with_sides(approver, |mine, theirs| {
+            sas::transcript(mine, theirs, &self.nonce, &approver.nonce)
+        })?;
+        Ok(unb64(bytes)
+            .ok()
+            .and_then(|b| sas::Statement::verify(&b, &SigningPublic(approver.signing)).ok())
+            .filter(|s| s.user == *user && s.device == *device && s.transcript == transcript))
+    }
 }
 
 impl Drop for Waiting {
@@ -222,6 +286,9 @@ struct ServerKeyChange {
 struct ServerWrap {
     certificate: String,
     root_wrapped: String,
+    /// What the device that approved this one says of the account ([`sas::Statement`]).
+    #[serde(default)]
+    statement: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -679,7 +746,10 @@ fn adopt(store: &mut Store, server: &ServerKeys) -> Result<E2eeStatus, ApiError>
             None => E2eeStatus::Waiting,
         });
     }
-    if let Some(h) = &held {
+    // The account key this device goes by, and its version: the one it holds, or the one the device
+    // that approved it told it.
+    let mut told_recovery = None;
+    let (mut trusted, mut from) = if let Some(h) = &held {
         if h.current.version == account.version {
             if h.current.keys().signing.public() != signing {
                 return Ok(E2eeStatus::Mismatch);
@@ -691,25 +761,38 @@ fn adopt(store: &mut Store, server: &ServerKeys) -> Result<E2eeStatus, ApiError>
         if account.version < h.current.version {
             return Ok(E2eeStatus::Mismatch);
         }
-        // A newer version: each step must be signed by the one before it, from what this device
-        // trusts. An unsigned step is a reset, which this device doesn't follow silently.
-        let mut trusted = h.current.keys().signing.public();
-        let mut from = h.current.version;
-        for step in account
-            .key_changes
-            .iter()
-            .filter(|k| k.version > h.current.version)
-        {
-            let Some(kc) = &step.key_change else {
-                return Ok(E2eeStatus::Mismatch);
-            };
-            let change = KeyChange::verify(&unb64(kc)?, &trusted, &h.user, from).map_err(crypto)?;
-            trusted = change.new.signing;
-            from = change.new.version;
-        }
-        if from != account.version || trusted != signing {
+        (h.current.keys().signing.public(), h.current.version)
+    } else {
+        let Some(w) = waiting.as_ref().filter(|w| w.confirmed) else {
+            // Approved, but nobody has said here that the codes are the same.
+            return Ok(E2eeStatus::Waiting);
+        };
+        let Some(told) = w.told(wrap.statement.as_deref(), &user, &this_device)? else {
+            save::<Waiting>(store, WAITING, None)?;
+            return Ok(E2eeStatus::Unproven);
+        };
+        told_recovery = told.recovery.map(|r| r.as_bytes().to_vec());
+        (told.account_signing, told.account_version)
+    };
+    // A newer version: each step must be signed by the one before it, from what this device
+    // trusts. An unsigned step is a reset, which this device doesn't follow silently.
+    let mut followed = Some(());
+    let since = from;
+    for step in account.key_changes.iter().filter(|k| k.version > since) {
+        let Some(kc) = &step.key_change else {
+            followed = None;
+            break;
+        };
+        let change = KeyChange::verify(&unb64(kc)?, &trusted, &user, from).map_err(crypto)?;
+        trusted = change.new.signing;
+        from = change.new.version;
+    }
+    if followed.is_none() || from != account.version || trusted != signing {
+        if held.is_some() {
             return Ok(E2eeStatus::Mismatch);
         }
+        save::<Waiting>(store, WAITING, None)?;
+        return Ok(E2eeStatus::Unproven);
     }
 
     // Open the root key wrapped to this device, and the account's private keys with it.
@@ -745,7 +828,10 @@ fn adopt(store: &mut Store, server: &ServerKeys) -> Result<E2eeStatus, ApiError>
         earlier,
         device_signing: dev_sign_seed,
         device_encryption: dev_enc_seed,
-        recovery: held.as_ref().and_then(|h| h.recovery.clone()),
+        recovery: held
+            .as_ref()
+            .and_then(|h| h.recovery.clone())
+            .or(told_recovery),
         incomplete: held.as_ref().is_some_and(|h| h.incomplete),
     };
     save(store, HELD, Some(&new))?;
@@ -777,6 +863,8 @@ pub(crate) fn request_approval(store: &mut Store) -> Result<Value, ApiError> {
         device_signing: *sign.seed(),
         device_encryption: *enc.seed(),
         nonce,
+        approver: None,
+        confirmed: false,
     };
     save(store, WAITING, Some(&waiting))?;
     Ok(json!({
@@ -821,13 +909,14 @@ fn current_for(held: &Held, a: &ServerApproval) -> Result<(), ApiError> {
 
 /// The new device's side, once a device has answered: the nonce to reveal and the code to show.
 /// `account_signing` is the account's signing key from `GET /api/v1/account/keys`, which the
-/// approver's certificate must be signed by.
+/// approver's certificate must be signed by. The nonce is revealed for one approver only: with it
+/// out, a server could look for another whose code is the same.
 pub(crate) fn reveal(
-    store: &Store,
+    store: &mut Store,
     approval_json: &str,
     account_signing: &str,
 ) -> Result<(Value, String), ApiError> {
-    let waiting = load::<Waiting>(store, WAITING)?
+    let mut waiting = load::<Waiting>(store, WAITING)?
         .ok_or_else(|| invalid("this device isn't waiting to be approved"))?;
     let a = parse_approval(approval_json)?;
     let account = SigningPublic(array32(&unb64(account_signing)?, "a signing key")?);
@@ -840,31 +929,50 @@ pub(crate) fn reveal(
         &account,
     )
     .map_err(crypto)?;
-    let approver_nonce = array32(
-        &unb64(
-            a.approver_nonce
-                .as_deref()
-                .ok_or_else(|| invalid("no device has answered yet"))?,
+    let approver = Approver {
+        signing: approver.signing.0,
+        encryption: approver.encryption.as_bytes().to_vec(),
+        nonce: array32(
+            &unb64(
+                a.approver_nonce
+                    .as_deref()
+                    .ok_or_else(|| invalid("no device has answered yet"))?,
+            )?,
+            "a nonce",
         )?,
-        "a nonce",
-    )?;
-    let sign = SigningKeyPair::from_seed(&waiting.device_signing);
-    let enc = EncryptionKeyPair::from_seed(&waiting.device_encryption);
-    let mine = sign.public();
-    let code = sas::code(
-        Side {
-            signing: &mine,
-            encryption: enc.public(),
-        },
-        Side {
-            signing: &approver.signing,
-            encryption: &approver.encryption,
-        },
-        &waiting.nonce,
-        &approver_nonce,
-    );
-    let _ = a.id;
+    };
+    match &waiting.approver {
+        Some(first) if *first != approver => {
+            return Err(ApiError::new(
+                ErrorCode::OtherApprover,
+                "Another device took this request up after this one showed its code. Ask again.",
+            ));
+        }
+        Some(_) => {}
+        None => {
+            waiting.approver = Some(approver.clone());
+            save(store, WAITING, Some(&waiting))?;
+        }
+    }
+    let code = waiting.code(&approver)?;
     Ok((json!({ "nonce": b64(&waiting.nonce) }), code))
+}
+
+/// The person says the approving device shows `code` too, the one this device showed. Until then
+/// this device takes no keys: the approving device alone can't tell it that the codes differed,
+/// since that word would come through the server.
+pub(crate) fn confirm_code(store: &mut Store, code: &str) -> Result<(), ApiError> {
+    let mut waiting = load::<Waiting>(store, WAITING)?
+        .ok_or_else(|| invalid("this device isn't waiting to be approved"))?;
+    let shown = match &waiting.approver {
+        Some(approver) => waiting.code(approver)?,
+        None => return Err(invalid("no device has answered yet")),
+    };
+    if shown != code {
+        return Err(invalid("that isn't the code this device shows"));
+    }
+    waiting.confirmed = true;
+    save(store, WAITING, Some(&waiting))
 }
 
 /// The approving device's answer: a nonce, kept until it approves.
@@ -1008,10 +1116,43 @@ pub(crate) fn approve(
         &mut OsRandom,
     )
     .map_err(crypto)?;
+    // What the new device goes by, rather than the server, for whose account this is.
+    let my_sign = SigningKeyPair::from_seed(&held.device_signing);
+    let my_enc = EncryptionKeyPair::from_seed(&held.device_encryption);
+    let statement = sas::Statement {
+        user: held.user,
+        account_version: held.current.version,
+        account_signing: account.signing.public(),
+        recovery: held
+            .recovery
+            .as_deref()
+            .map(EncryptionPublic::from_bytes)
+            .transpose()
+            .map_err(crypto)?,
+        device,
+        transcript: sas::transcript(
+            Side {
+                signing: &sign,
+                encryption: &enc,
+            },
+            Side {
+                signing: &my_sign.public(),
+                encryption: my_enc.public(),
+            },
+            &shown,
+            &answer.nonce,
+        ),
+    }
+    .sign(&my_sign)
+    .map_err(crypto)?;
     if let Some(mut a) = answers.0.remove(&a.id) {
         a.nonce.zeroize();
     }
-    Ok(json!({ "certificate": b64(&cert), "rootWrapped": b64(&wrapped) }))
+    Ok(json!({
+        "certificate": b64(&cert),
+        "rootWrapped": b64(&wrapped),
+        "statement": b64(&statement),
+    }))
 }
 
 /// The context of a container key's wrap to an agent token (docs/security/e2ee.md §6.9).
@@ -1062,6 +1203,15 @@ pub(crate) fn make_agent_token(
     }
     .issue(&held.current.keys().signing)
     .map_err(crypto)?;
+    // Which workspaces it's for, for the devices that will give it their next keys.
+    let scope = drusite_e2ee::token::Scope {
+        user: held.user,
+        account_version: held.current.version,
+        token: *id.as_bytes(),
+        workspaces: encrypted.iter().map(|w| *w.as_bytes()).collect(),
+    }
+    .sign(&held.current.keys().signing)
+    .map_err(crypto)?;
     let mut wraps = Vec::new();
     for ws in &encrypted {
         let Some((epoch, key)) = c
@@ -1086,6 +1236,7 @@ pub(crate) fn make_agent_token(
         }));
     }
     body["certificate"] = json!(b64(&cert));
+    body["scope"] = json!(b64(&scope));
     body["accountVersion"] = json!(held.current.version);
     body["keys"] = json!(wraps);
     Ok((token, body))
@@ -1094,20 +1245,34 @@ pub(crate) fn make_agent_token(
 /// Opens an agent call's summary in an encrypted workspace (§6.9), sealed under the
 /// workspace's key at an epoch this device may hold. `None` if it doesn't (yet).
 pub(crate) fn open_agent_summary(store: &Store, activity: &Uuid, sealed: &[u8]) -> Option<String> {
+    let key = activity_key(store, sealed)?;
+    drusite_e2ee::token::open_summary(&key, activity.as_bytes(), sealed).ok()
+}
+
+/// The same for what the call changed.
+pub(crate) fn open_agent_effects(store: &Store, activity: &Uuid, sealed: &[u8]) -> Option<String> {
+    let key = activity_key(store, sealed)?;
+    drusite_e2ee::token::open_effects(&key, activity.as_bytes(), sealed).ok()
+}
+
+fn activity_key(store: &Store, sealed: &[u8]) -> Option<SymKey> {
     let (container, epoch) = drusite_e2ee::token::summary_key_of(sealed).ok()?;
     let c = containers(store).ok()?;
-    let key = c
-        .keys
-        .get(&Uuid::from_bytes(container).to_string())?
-        .get(&epoch)?;
-    drusite_e2ee::token::open_summary(&SymKey::from_bytes(*key), activity.as_bytes(), sealed).ok()
+    let id = Uuid::from_bytes(container).to_string();
+    c.keys
+        .get(&id)?
+        .get(&epoch)
+        .copied()
+        .map(SymKey::from_bytes)
 }
 
 /// The encryption key of an agent token, from its certificate, if its person's account key as
-/// this device trusts it signed it for that token.
+/// this device trusts it signed it for that token, and signed that the token is for workspace
+/// `ws`. One made before 0.14.1 has no such word: whose it is to say, not the server's.
 fn token_key(
     c: &Containers,
     held: &Held,
+    ws: &Uuid,
     cert: &drusite_proto::DeviceCertificate,
 ) -> Option<([u8; 16], EncryptionPublic)> {
     let user = <[u8; 16]>::try_from(cert.user.as_slice()).ok()?;
@@ -1127,6 +1292,14 @@ fn token_key(
     };
     let checked = DeviceCertificate::verify(&cert.certificate, &signer).ok()?;
     if !checked.agent || checked.user != user || checked.device.as_slice() != cert.device.as_slice()
+    {
+        return None;
+    }
+    let scope = drusite_e2ee::token::Scope::verify(&cert.scope, &signer).ok()?;
+    if scope.user != user
+        || scope.account_version != checked.account_version
+        || scope.token != checked.device
+        || !scope.workspaces.contains(ws.as_bytes())
     {
         return None;
     }
@@ -3067,8 +3240,8 @@ pub(crate) fn key_work(
     Ok(out)
 }
 
-/// `key` (of `container` at `epoch`) wrapped to each agent token in `tokens` whose certificate
-/// checks out.
+/// `key` (of workspace `container` at `epoch`) wrapped to each agent token in `tokens` whose
+/// certificate checks out and that was made for it.
 fn token_wraps(
     c: &Containers,
     held: &Held,
@@ -3080,7 +3253,7 @@ fn token_wraps(
     tokens
         .iter()
         .filter_map(|cert| {
-            let (device, public) = token_key(c, held, cert)?;
+            let (device, public) = token_key(c, held, container, cert)?;
             let wrapped = wrap_key(
                 &public,
                 WrapPurpose::ContainerToToken,
@@ -3425,6 +3598,14 @@ pub(crate) fn as_before_0_14(store: &mut Store, ws: &Uuid, doc: &Uuid) {
     c.standard.insert(ws.to_string());
     c.standard.insert(doc.to_string());
     save(store, CONTAINERS, Some(&c)).unwrap();
+}
+
+/// The account's signing key, for tests that sign as the person's other devices do.
+#[cfg(test)]
+pub(crate) fn account_signing(store: &Store) -> SigningKeyPair {
+    let held = load::<Held>(store, HELD).ok().flatten();
+    held.map(|h| h.current.keys().signing)
+        .unwrap_or_else(|| SigningKeyPair::from_seed(&[0; 32]))
 }
 
 #[cfg(test)]

@@ -81,13 +81,11 @@
 
   async function loadPage() {
     try {
-      versions = (await client.pageHistory(page, 600)).versions.slice(0, 30);
+      versions = (await client.pageHistory(page, 600, { limit: 30 })).versions;
       // Each version's changes against the one before, for the excerpt.
-      for (let i = 0; i < versions.length; i++) {
-        const v = versions[i]!;
-        const before = versions[i + 1]?.id ?? null;
+      for (const v of versions) {
         if (excerpts[v.id] || v.kind.type === "earlier") continue;
-        client.pageVersion(page, v.id, before).then(
+        client.pageVersion(page, v.id, null, 600).then(
           (view) => (excerpts = { ...excerpts, [v.id]: view }),
           () => {},
         );

@@ -199,7 +199,7 @@ export class Leader {
           const item = (await server.agentActivity(ws)).find((i) => i.id === command.id);
           if (!item) throw e;
           this.stillIn(ws);
-          const undone = this.run_core({ type: "undoSealedAgentCall", id: item.id, sealedSummary: item.sealedSummary ?? null, effects: JSON.stringify(item.effects ?? []) });
+          const undone = this.run_core({ type: "undoSealedAgentCall", id: item.id, sealedEffects: item.sealedEffects ?? null });
           if ("err" in undone) throw undone.err;
           await server.markAgentCallUndone(ws, command.id);
         }

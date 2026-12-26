@@ -135,11 +135,10 @@ fn parts(
     mime: String,
     max_bytes: usize,
 ) -> Result<PartIter, String> {
-    match Parts::new(
-        audio.clone(),
-        extension.as_deref(),
-        part_seconds_for(max_bytes),
-    ) {
+    let size = audio.len();
+    // Kept only if it could be sent whole: a long recording isn't in memory twice.
+    let whole = (size <= max_bytes).then(|| audio.clone());
+    match Parts::new(audio, extension.as_deref(), part_seconds_for(max_bytes)) {
         Ok(p) => {
             let total = p.estimated_parts();
             Ok(Box::new(p.map(move |r| {
@@ -147,9 +146,15 @@ fn parts(
                     .map_err(|e| e.to_string())
             })))
         }
-        Err(e) if audio.len() <= max_bytes => {
+        Err(e) => {
+            let Some(audio) = whole else {
+                return Err(format!(
+                    "{e}. It's too big to send whole ({} MB; up to {} MB).",
+                    size / (1024 * 1024),
+                    max_bytes / (1024 * 1024)
+                ));
+            };
             // Not readable here, but the provider may read it: send it whole.
-            let _ = e;
             let whole = Part {
                 index: 0,
                 start: 0.0,
@@ -159,11 +164,6 @@ fn parts(
             };
             Ok(Box::new(std::iter::once(Ok((whole, mime, Some(1))))))
         }
-        Err(e) => Err(format!(
-            "{e}. It's too big to send whole ({} MB; up to {} MB).",
-            audio.len() / (1024 * 1024),
-            max_bytes / (1024 * 1024)
-        )),
     }
 }
 

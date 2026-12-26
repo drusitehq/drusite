@@ -4,16 +4,23 @@
   answers, and how it ended. Wherever the app is, not only in Settings → Security.
 -->
 <script lang="ts">
+  import { reportError } from "../../core/errors";
   import { t } from "../i18n/i18n";
   import Icon from "../ui/Icon.svelte";
   import { requests } from "./requests.svelte";
 
   let { onsecurity }: { onsecurity: () => void } = $props();
 
+  function act(done: Promise<void>) {
+    void done.catch(reportError);
+  }
+
   const words: Record<string, (name: string) => string> = {
     approved: (n) => (n ? t("Approved on {device}. This device has your keys now.", { device: n }) : t("Approved. This device has your keys now.")),
     rejected: (n) => (n ? t("Rejected on {device}. Ask again if that was a mistake.", { device: n }) : t("Rejected. Ask again if that was a mistake.")),
     mismatch: () => t("The codes didn't match, so the request ended. Ask again."),
+    unproven: () =>
+      t("This device couldn't check whose keys it was given, so it didn't take them. Update Drusite on your other device and on your server, then ask again."),
     expired: () => t("Your request ran out before another device approved it. Ask again."),
   };
 </script>
@@ -23,15 +30,21 @@
     <Icon name="key-round" size={15} />
     <span class="asking-text" data-testid="asking-text">
       {#if requests.myCode}
-        {t("Compare this code on your other device:")} <strong class="asking-code">{requests.myCode.slice(0, 3)} {requests.myCode.slice(3)}</strong>
+        {requests.confirmed ? t("Now approve it on your other device:") : t("Compare this code on your other device:")}
+        <strong class="asking-code">{requests.myCode.slice(0, 3)} {requests.myCode.slice(3)}</strong>
       {:else}
         {t("Waiting for another device to approve this one. Open Drusite on a device that has your keys.")}
       {/if}
       {#if requests.note}<small>{requests.note}</small>{/if}
     </span>
     <span class="asking-actions">
-      <button class="toast-action" onclick={onsecurity}>{t("Details")}</button>
-      <button class="toast-action" onclick={() => requests.cancel()}>{t("Cancel")}</button>
+      {#if requests.myCode && !requests.confirmed}
+        <button class="toast-action" onclick={() => act(requests.differs())}>{t("They're different")}</button>
+        <button class="toast-action" onclick={() => act(requests.matches())}>{t("The codes match")}</button>
+      {:else}
+        <button class="toast-action" onclick={onsecurity}>{t("Details")}</button>
+        <button class="toast-action" onclick={() => requests.cancel()}>{t("Cancel")}</button>
+      {/if}
     </span>
   </div>
 {:else if requests.outcome && requests.outcome.kind !== "cancelled" && !requests.done}

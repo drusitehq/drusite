@@ -25,11 +25,13 @@ mod canvas;
 mod chats;
 mod clash;
 mod join;
+mod wrote;
 pub use apart::{Pair, Parted};
 pub use canvas::ShapePatch;
 pub use chats::ChatSummary;
 pub use clash::{Answer, Question, Written};
 pub use join::{Row, rows};
+pub use wrote::{Said, Writers};
 
 /// What an edit changed, so the editor redraws only that.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -100,6 +102,40 @@ struct Same {
     seed: [u8; 32],
     ms: u64,
     next: u64,
+}
+
+/// A copy of a page that goes back to the page's versions, to be read ([`Page::past`]). That costs
+/// less than a copy of the page for each ([`Page::fork_at`]).
+#[derive(Debug)]
+pub struct Past(Page);
+
+impl Past {
+    /// Goes to `version`, back or forward.
+    pub fn go_to(&mut self, version: &VersionVector) -> Result<()> {
+        let doc = &self.0.inner.doc;
+        if !doc.oplog_vv().includes_vv(version) {
+            return Err(Error::Invalid(
+                "that version isn't in this page's history".into(),
+            ));
+        }
+        let at = doc.vv_to_frontiers(version);
+        self.after(&at)
+    }
+
+    fn after(&mut self, at: &loro::Frontiers) -> Result<()> {
+        let Page { guard, inner } = &mut self.0;
+        guard.run(|| {
+            inner.doc.checkout(at)?;
+            inner.shape_blocks.replace(None);
+            inner.layout = Layout::compute(&inner.doc, Some(inner.genesis));
+            Ok(())
+        })
+    }
+
+    /// The page as it was then.
+    pub fn page(&self) -> &Page {
+        &self.0
+    }
 }
 
 impl Page {
@@ -270,6 +306,11 @@ impl Page {
         Ok(Self { guard, inner })
     }
 
+    /// A copy of the page to read at any of its versions, one after another.
+    pub fn past(&self) -> Result<Past> {
+        Ok(Past(self.fork_at(&self.version())?))
+    }
+
     /// Takes back what changed between `before` and `after` (two versions in this page's
     /// history, `before` within `after`), as a new edit: a copy of the page at `after` is put
     /// back to `before`, and those changes are merged in. Everything else, including whatever
@@ -282,7 +323,11 @@ impl Page {
         if !after.includes_vv(before) {
             return Err(Error::Invalid("the change ends before it starts".into()));
         }
-        let fork = self.fork_at(after)?;
+        let mut fork = self.fork_at(after)?;
+        // What this writes again was someone's, and mustn't pass for the writing of whoever undoes.
+        fork.inner
+            .label
+            .get_or_insert_with(|| clash::BACK.to_owned());
         fork.guard.run(|| {
             let frontiers = fork.inner.doc.vv_to_frontiers(before);
             fork.inner.doc.revert_to(&frontiers)?;
@@ -662,6 +707,16 @@ impl Page {
             inner.delete_block(id)?;
             inner.finish(before, vec![])
         })
+    }
+
+    /// Which writer put the file block `id` shows there (an attachment's, or a callout's picture).
+    pub fn file_writer(&self, id: BlockId) -> Option<u64> {
+        let map = self.inner.attrs_map_opt(id)?;
+        let key = match attrs::read_kind(Some(&map)) {
+            BlockKind::Attachment { .. } => "blob",
+            _ => "image",
+        };
+        map.get_last_editor(key)
     }
 
     /// Changes what block `id` is (paragraph, heading, to-do, …). Its text and ID stay.

@@ -362,7 +362,7 @@ export const sendPublishedFile = (workspace: string, page: string, blob: string,
 // ---- Agents ----
 
 /** What agents did through the server, as it lists it: in an encrypted workspace each summary is
- *  sealed (`sealedSummary`), for the core to open, and `effects` are there for an undo here. */
+ *  sealed (`sealedSummary`), for the core to open, and so is what it changed, for an undo here. */
 export interface ServerAgentItem {
   id: string;
   agent: string;
@@ -372,7 +372,7 @@ export interface ServerAgentItem {
   undoneAt: number | null;
   pages: string[];
   sealedSummary?: string;
-  effects?: unknown[];
+  sealedEffects?: string;
 }
 
 export async function agentActivity(workspace: string): Promise<ServerAgentItem[]> {

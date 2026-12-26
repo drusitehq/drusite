@@ -287,12 +287,20 @@ impl Core {
                 (p.blocks()?, Vec::new())
             };
             for b in &blocks {
-                // Only this workspace's files: a block can name one of another's.
-                if let BlockKind::Attachment { blob, .. } = &b.kind
+                // Only this workspace's files: a block can name one of another's. And only where the
+                // block has the file's own key, as whoever has the file writes it: a block can name
+                // one whoever wrote it hasn't got, too, and this would put it on the web for them.
+                if let BlockKind::Attachment {
+                    blob,
+                    sealed: Some(key),
+                    ..
+                } = &b.kind
                     && crate::attachments::is_blob_id(blob)
                 {
                     if self.store.blob_here(blob)? {
-                        files.insert(blob.clone());
+                        if self.is_files_key(blob, key) {
+                            files.insert(blob.clone());
+                        }
                     } else {
                         missing.insert(blob.clone());
                     }
@@ -469,5 +477,49 @@ mod tests {
             .unwrap();
         assert!(core.published_due().is_empty());
         assert!(core.published_copy(site).is_err());
+    }
+
+    /// A block of an encrypted workspace's page can name a file whoever wrote it hasn't got, known by
+    /// its hash. The page's copy on the web takes only the files whose own keys its blocks have.
+    #[test]
+    fn a_file_goes_on_the_web_only_with_its_own_key() {
+        let (mut core, _dir) = encrypted();
+        let site = page(&mut core, None, "Site", "for everyone");
+        let BlockKind::Attachment {
+            blob,
+            name,
+            mime,
+            size,
+            sealed: Some(key),
+        } = core.attach("plan.png", "image/png", b"the plan").unwrap()
+        else {
+            panic!()
+        };
+        core.mirror_share(site, &answer(true), WITH_SUBPAGES)
+            .unwrap();
+        let mut shows = |sealed| {
+            let kind = BlockKind::Attachment {
+                blob: blob.clone(),
+                name: name.clone(),
+                mime: mime.clone(),
+                size,
+                sealed,
+            };
+            core.handle(Command::OpenPage { page: site }).unwrap();
+            core.handle(Command::Edit {
+                page: site,
+                edits: vec![Edit::InsertBlock { after: None, kind }],
+            })
+            .unwrap();
+            core.handle(Command::ClosePage { page: site }).unwrap();
+            core.published_copy(site).unwrap().1
+        };
+        assert!(shows(None).is_empty());
+        let made_up = drusite_model::SealedFile {
+            id: "0".repeat(64),
+            key: key.key.clone(),
+        };
+        assert!(shows(Some(made_up)).is_empty());
+        assert_eq!(shows(Some(key)), [blob]);
     }
 }

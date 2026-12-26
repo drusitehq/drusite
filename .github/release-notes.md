@@ -1,3 +1,43 @@
+## 0.14.1
+
+**The rest of the security fixes, in the server and every app. Update both: the server first, then
+your devices.**
+
+- **Files:** in a standard workspace, a file opens only for those who can read a page it's on. Knowing
+  its ID, or putting that in a page of one's own, isn't enough any more, for downloads, transcripts,
+  agents and published pages alike.
+- **Adding a device:** say on the new device, too, that both show the same code. It then checks whose
+  keys it was given. This needs 0.14.1 on both devices and the server.
+  [Adding a device](https://docs.drusite.dev/using/encryption.html#adding-a-device).
+- **Turning encryption on** gives a file's key only to the pages the file is really on. The app that
+  turns it on, and those that encrypt the pages, need 0.14.1.
+- **Agents in encrypted workspaces:** a token gets the keys of the workspaces you picked and no others,
+  whatever the server says, and undoing what an agent changed undoes exactly that.
+- **Conflicts:** the name beside an answer is shown only if the page's history proves that person wrote
+  it. Otherwise it says **Someone**.
+- **Version history** opens at once on any page, however long its history. It lists 50 versions, and
+  **Show more** brings earlier ones.
+- **Meetings:** a provider that never answers no longer holds up other people's transcripts and
+  summaries.
+- **Fixed: the web app stayed blank after signing in,** when it came from the server's image. It opens
+  with no network again, too.
+- **Fixed: page icons, covers and the icon library were lost to new devices** once a workspace's
+  encryption was turned on.
+- **Fixed: why an agent's change couldn't be undone** showed on the page behind Settings, where nobody
+  saw it.
+
+**Upgrading:** back up first. Update the server (`ghcr.io/drusitehq/drusite-server:0.14.1`, or
+`0.14`, `0` or `latest`), which applies two database migrations when it starts, then every device.
+Then check these:
+
+- **Agent tokens for encrypted workspaces, made before this,** stop working when a workspace's key is
+  next replaced. Settings → Agents marks them: **Rotate** each, and give the agent the new one.
+- **What an agent changed in an encrypted workspace before this** can't be undone from the list any
+  more. The page's version history can still restore it.
+- **Files right after the update:** the server looks through every page once, so a file that isn't on a
+  device yet can take a little longer to open until that's done.
+- **Memory:** a server can hold up to four recordings at once while it transcribes, where it held one.
+
 ## 0.14.0
 
 **Security fixes, in the server and every app. Update both: the server first, then your devices.**

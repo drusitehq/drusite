@@ -124,3 +124,126 @@ test("on a phone the list comes first and a version opens over it", async ({ pag
   await dialog.getByRole("button", { name: "Back to versions" }).click();
   await expect(dialog.getByRole("option").first()).toBeVisible();
 });
+
+/** A page with `n` versions, an hour apart. */
+async function manyVersions(page: Page, n: number): Promise<void> {
+  await page.keyboard.type("Start");
+  await page.evaluate((n) => {
+    const core = window.drusiteMemoryCore!;
+    const id = [...core.history["snaps"].keys()].at(-1)!;
+    const blocks = core.history["snaps"].get(id)!.at(-1)!.blocks;
+    for (let i = 1; i < n; i += 1) {
+      core.history.advance(3600);
+      core.history.record(id, { title: `Draft ${i}`, blocks, properties: [] });
+    }
+  }, n);
+}
+
+for (const [name, size] of [
+  ["desktop", { width: 1280, height: 820 }],
+  ["phone", { width: 390, height: 800 }],
+] as const) {
+  test(`a long history comes in parts on a ${name}`, async ({ page }) => {
+    test.skip(wasm(), "it moves the in-memory core's clock");
+    await manyVersions(page, 2000);
+    await page.setViewportSize(size);
+    const dialog = await openHistory(page);
+    const rows = dialog.getByRole("option");
+    await expect(rows).toHaveCount(50);
+    await expect(rows.first()).toHaveAttribute("aria-setsize", "-1");
+    const third = await rows.nth(2).textContent();
+
+    // Earlier ones come after those that were there, with the first of them focused.
+    const more = dialog.getByRole("button", { name: "Show more" });
+    await more.click();
+    await expect(rows).toHaveCount(100);
+    await expect(rows.nth(50)).toBeFocused();
+    expect(await rows.nth(2).textContent()).toBe(third);
+    // The same from the keyboard: the button is what comes after the last row.
+    await rows.last().focus();
+    await page.keyboard.press("Tab");
+    if (!(await more.evaluate((b) => b === document.activeElement))) await page.keyboard.press("Tab");
+    await expect(more).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(rows).toHaveCount(150);
+    await expect(rows.nth(100)).toBeFocused();
+
+    // One from further down opens with its changes, also the last that's listed so far.
+    await rows.last().press("Enter");
+    await expect(dialog.locator(".version-count")).toHaveText("1 change");
+    await expect(dialog.getByRole("region", { name: "Selected version" })).toBeVisible();
+  });
+}
+
+test("an old named version is among the named ones before the list has come to it", async ({ page }) => {
+  test.skip(wasm(), "it moves the in-memory core's clock");
+  await manyVersions(page, 120);
+  await page.evaluate(() => {
+    const { history } = window.drusiteMemoryCore!;
+    const id = [...history["snaps"].keys()].at(-1)!;
+    const all = history.history(id, 600, { limit: 200 }).versions;
+    history.name(id, all.at(-2)!.id, "Long ago");
+  });
+  const dialog = await openHistory(page);
+  const rows = dialog.getByRole("option");
+  await expect(rows).toHaveCount(50);
+  await expect(dialog).not.toContainText("Long ago");
+  await dialog.getByRole("switch", { name: "Only named versions" }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(dialog.getByRole("button", { name: "Show more" })).toHaveCount(0);
+  await rows.first().click();
+  await expect(dialog.locator(".version-count")).toHaveText("1 change");
+
+  // It can be renamed there, and restored.
+  await rows.first().hover();
+  await rows.first().getByRole("button", { name: "Rename “Long ago”" }).click();
+  await dialog.getByLabel("Version name").fill("The start");
+  await page.keyboard.press("Enter");
+  await expect(rows.first()).toContainText("The start");
+  await dialog.getByRole("button", { name: "Restore this version" }).click();
+  await dialog.getByRole("alertdialog").getByRole("button", { name: "Restore" }).click();
+  await expect(dialog).toHaveCount(0);
+});
+
+test("a short history has nothing more to show", async ({ page }) => {
+  test.skip(wasm(), "it moves the in-memory core's clock");
+  await manyVersions(page, 3);
+  const dialog = await openHistory(page);
+  await expect(dialog.getByRole("option")).toHaveCount(3);
+  await expect(dialog.getByRole("option").last()).toHaveAttribute("aria-setsize", "3");
+  await expect(dialog.getByRole("button", { name: "Show more" })).toHaveCount(0);
+});
+
+/** With the memory core and with the real one: every rename is a version of its own. */
+test("every version is reached, and an old one is named, opened and restored", async ({ page }) => {
+  await page.evaluate(async () => {
+    localStorage.setItem("drusite.historyWindow", "0");
+    const core = (window.drusiteMemoryCore ?? window.drusiteWebCore)!;
+    const pages = await core.handle({ type: "listPages" });
+    if (pages.type !== "pages") throw new Error(pages.type);
+    for (let i = 1; i <= 70; i += 1) await core.handle({ type: "renamePage", page: pages.pages[0]!.id, title: `Draft ${i}` });
+  });
+  const dialog = await openHistory(page);
+  const rows = dialog.getByRole("option");
+  await expect(rows).toHaveCount(50);
+  // The last that's listed so far has its changes, though the one before it isn't there yet.
+  await rows.nth(49).click();
+  await expect(dialog.locator(".version-page")).toContainText("Draft 20");
+  await expect(dialog.locator(".version-page")).toContainText("Draft 21");
+  await dialog.getByRole("button", { name: "Show more" }).click();
+  await expect(dialog.getByRole("button", { name: "Show more" })).toHaveCount(0);
+  await rows.nth(60).click();
+  await expect(dialog.locator(".version-page")).toContainText("Draft 10");
+
+  await rows.nth(60).getByRole("button", { name: "Name this version" }).click();
+  await dialog.getByLabel("Version name").fill("The tenth");
+  await page.keyboard.press("Enter");
+  await expect(rows.nth(60)).toContainText("The tenth");
+  await dialog.getByRole("switch", { name: "Only named versions" }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("The tenth");
+  await dialog.getByRole("button", { name: "Restore this version" }).click();
+  await dialog.getByRole("alertdialog").getByRole("button", { name: "Restore" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByLabel("Page title")).toHaveValue("Draft 10");
+});

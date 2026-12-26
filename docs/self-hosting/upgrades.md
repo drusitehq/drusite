@@ -20,7 +20,7 @@ version bytes, and every 0.x app reads what any 0.x app wrote.
 3. Check the new version accepts your config, without starting it. With Docker Compose:
 
    ```bash
-   DRUSITE_VERSION=0.14.0 docker compose run --rm drusite check-config
+   DRUSITE_VERSION=0.14.1 docker compose run --rm drusite check-config
    ```
 
    Elsewhere, run the new image's `check-config` with the same config and secret files the server
@@ -28,7 +28,7 @@ version bytes, and every 0.x app reads what any 0.x app wrote.
 
 ## Upgrading
 
-**Docker Compose**: set the version in `.env` (`DRUSITE_VERSION=0.14.0`), or leave it at `0` for
+**Docker Compose**: set the version in `.env` (`DRUSITE_VERSION=0.14.1`), or leave it at `0` for
 the newest 0.x, then:
 
 ```bash
@@ -39,13 +39,19 @@ docker compose up -d
 **Helm**:
 
 ```bash
-helm upgrade drusite oci://ghcr.io/drusitehq/charts/drusite --version 0.14.0 -n drusite -f values.yaml
+helm upgrade drusite oci://ghcr.io/drusitehq/charts/drusite --version 0.14.1 -n drusite -f values.yaml
 ```
 
 The server applies new database migrations when it starts, before it listens. With several
 replicas, the first pod to start runs them while the others wait for the lock. To migrate as a
 separate step, set `[database] migrate_on_start = false` and run `drusite-server migrate` with the
 new image first.
+
+After the update to 0.14.1, the server goes through every page of the standard workspaces once, to see
+which files are on it (it gives a file only to those who can read a page that has it). It does so in
+the background, the pages people ask for first: seconds, or a few minutes for tens of thousands of
+pages. Until a workspace's are done, a picture or file that isn't on a device yet may take a little
+longer to appear there.
 
 ## Going back
 

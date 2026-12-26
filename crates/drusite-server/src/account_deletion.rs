@@ -140,6 +140,9 @@ async fn delete_account(
         ));
     }
 
+    crate::files::settle_all_of(&state, auth.user)
+        .await
+        .map_err(internal)?;
     let mut tx = state.db().as_system().await.map_err(internal)?;
     // Memberships can't change under it: their groups aren't applied meanwhile, and nobody
     // in their workspaces changes roles (so the owners counted stay counted).

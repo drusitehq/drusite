@@ -175,7 +175,7 @@ fn no_key() -> ToolError {
     ToolError::Forbidden(
         "this token doesn't hold the workspace's current key: it changed since the token was \
          made, and none of its person's devices has given it the new one yet. Open Drusite on \
-         one of them, or make a new token there"
+         one of them; if that doesn't help, rotate the token there (Settings → Agents)"
             .to_owned(),
     )
 }
@@ -694,10 +694,22 @@ async fn record(
         &mut drusite_e2ee::OsRandom,
     )
     .map_err(server)?;
+    let effects = serde_json::to_value(&activity.effects).map_err(server)?;
+    // What a member's device undoes: sealed now, while the key is here, so nobody can put
+    // something else in its place later.
+    let sealed_effects = drusite_e2ee::token::seal_effects(
+        key,
+        ws.as_bytes(),
+        epoch,
+        id.as_bytes(),
+        &effects.to_string(),
+        &mut drusite_e2ee::OsRandom,
+    )
+    .map_err(server)?;
     sqlx::query(
         "INSERT INTO agent_activity (id, workspace_id, user_id, grant_id, agent_name, tool,
-             summary, effects, e2ee)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, true)",
+             summary, effects, e2ee, sealed_effects)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, true, $9)",
     )
     .bind(id)
     .bind(ws)
@@ -706,7 +718,8 @@ async fn record(
     .bind(&agent.name)
     .bind(&activity.tool)
     .bind(summary)
-    .bind(serde_json::to_value(&activity.effects).map_err(server)?)
+    .bind(effects)
+    .bind(sealed_effects)
     .execute(&mut *conn)
     .await
     .map_err(server)?;
@@ -888,6 +901,10 @@ struct NewToken {
     /// `account_version`, and each one's current key wrapped to it.
     #[serde(default)]
     certificate: Option<B64>,
+    /// Which encrypted workspaces it's for, signed by the same key (apps from 0.14.1), for the
+    /// devices that give it their next keys.
+    #[serde(default)]
+    scope: Option<B64>,
     #[serde(default)]
     account_version: u32,
     #[serde(default)]
@@ -925,6 +942,7 @@ struct Keyed<'a> {
     token_hash: &'a [u8],
     token_hint: &'a str,
     certificate: Option<&'a [u8]>,
+    scope: Option<&'a [u8]>,
     account_version: u32,
     keys: &'a [SealedKey],
 }
@@ -991,6 +1009,22 @@ async fn check_keys(
             "bad_keys",
             "the certificate isn't this token's",
         ));
+    }
+    if let Some(scope) = body.scope {
+        let said = drusite_e2ee::token::Scope::verify(scope, &SigningPublic(signing))
+            .map_err(|_| AuthError::bad("bad_keys", "the token's workspaces aren't signed"))?;
+        if said.user != checked.user
+            || said.token != checked.device
+            || said.account_version != checked.account_version
+            || !encrypted
+                .iter()
+                .all(|w| said.workspaces.contains(w.as_bytes()))
+        {
+            return Err(AuthError::bad(
+                "bad_keys",
+                "the token is signed for other workspaces",
+            ));
+        }
     }
     for ws in encrypted {
         let Some(k) = body.keys.iter().find(|k| k.workspace == *ws) else {
@@ -1078,14 +1112,15 @@ async fn insert(
         return Ok(());
     }
     sqlx::query(
-        "INSERT INTO e2ee_token_certificates (grant_id, user_id, version, certificate, made_by)
-         VALUES ($1, $2, $3, $4, $5)",
+        "INSERT INTO e2ee_token_certificates (grant_id, user_id, version, certificate, made_by, scope)
+         VALUES ($1, $2, $3, $4, $5, $6)",
     )
     .bind(body.id)
     .bind(me)
     .bind(i32::try_from(body.account_version).unwrap_or_default())
     .bind(body.certificate)
     .bind(auth.grant.0)
+    .bind(body.scope)
     .execute(&mut *tx)
     .await
     .map_err(internal)?;
@@ -1174,6 +1209,7 @@ async fn make(
         token_hash: &body.token_hash.0,
         token_hint: &body.token_hint,
         certificate: body.certificate.as_ref().map(|c| c.0.as_slice()),
+        scope: body.scope.as_ref().map(|s| s.0.as_slice()),
         account_version: body.account_version,
         keys: &body.keys,
     };
@@ -1238,6 +1274,9 @@ struct AgentView {
     access: drusite_mcp::Access,
     /// The encrypted workspaces it holds a key of.
     encrypted_workspaces: Vec<Uuid>,
+    /// It doesn't say which those are in a way devices can check (made by an app before 0.14.1), so
+    /// they give it no new keys: it stops working once a workspace's key is replaced.
+    unsigned: bool,
     /// A token's last few characters, as the app sent them; empty if not known.
     token_hint: String,
     created_at: i64,
@@ -1257,6 +1296,7 @@ type AgentRow = (
     OffsetDateTime,
     Vec<Uuid>,
     String,
+    bool,
 );
 
 /// `GET /api/v1/agent-tokens`: the person's agents through this server that aren't revoked,
@@ -1271,7 +1311,9 @@ async fn list(
                 g.absolute_expires_at,
                 coalesce((SELECT array_agg(DISTINCT k.workspace_id) FROM e2ee_token_keys k
                           WHERE k.grant_id = g.id), '{}'),
-                g.token_hint
+                g.token_hint,
+                EXISTS (SELECT 1 FROM e2ee_token_certificates t
+                        WHERE t.grant_id = g.id AND t.scope IS NULL)
          FROM oauth_grants g
          WHERE g.user_id = $1 AND g.resource = $2 AND g.revoked_at IS NULL
          ORDER BY g.created_at DESC",
@@ -1285,23 +1327,26 @@ async fn list(
     Ok(Json(
         rows.into_iter()
             .map(
-                |(id, name, client, access, created, used, expires, keyed, hint)| AgentView {
-                    id,
-                    name,
-                    kind: if client == TOKEN_CLIENT {
-                        "token"
-                    } else {
-                        "oauth"
-                    },
-                    access: access
-                        .and_then(|a| serde_json::from_value(a).ok())
-                        .unwrap_or_else(drusite_mcp::Access::read_only),
-                    encrypted_workspaces: keyed,
-                    token_hint: hint,
-                    created_at: ms(created),
-                    last_used_at: used.map(ms),
-                    expires_at: ms(expires),
-                    expired: expires <= OffsetDateTime::now_utc(),
+                |(id, name, client, access, created, used, expires, keyed, hint, unsigned)| {
+                    AgentView {
+                        id,
+                        name,
+                        kind: if client == TOKEN_CLIENT {
+                            "token"
+                        } else {
+                            "oauth"
+                        },
+                        access: access
+                            .and_then(|a| serde_json::from_value(a).ok())
+                            .unwrap_or_else(drusite_mcp::Access::read_only),
+                        encrypted_workspaces: keyed,
+                        unsigned,
+                        token_hint: hint,
+                        created_at: ms(created),
+                        last_used_at: used.map(ms),
+                        expires_at: ms(expires),
+                        expired: expires <= OffsetDateTime::now_utc(),
+                    }
                 },
             )
             .collect(),
@@ -1400,6 +1445,8 @@ struct Rotation {
     #[serde(default)]
     certificate: Option<B64>,
     #[serde(default)]
+    scope: Option<B64>,
+    #[serde(default)]
     account_version: u32,
     #[serde(default)]
     keys: Vec<SealedKey>,
@@ -1474,6 +1521,7 @@ async fn rotate(
         token_hash: &body.token_hash.0,
         token_hint: &body.token_hint,
         certificate: body.certificate.as_ref().map(|c| c.0.as_slice()),
+        scope: body.scope.as_ref().map(|s| s.0.as_slice()),
         account_version: body.account_version,
         keys: &body.keys,
     };

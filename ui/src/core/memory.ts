@@ -1370,6 +1370,9 @@ export class MemoryCore {
         return { type: "e2eeBody", ...this.e2ee.requestBody() };
       case "e2eeReveal":
         return { type: "e2eeCode", ...this.e2ee.revealBody() };
+      case "e2eeConfirmCode":
+        this.e2ee.confirmCode(command.code);
+        return { type: "done" };
       case "e2eeAnswer":
         return { type: "e2eeBody", ...this.e2ee.answerBody(command.approval) };
       case "e2eeApproverCode":
@@ -1378,10 +1381,10 @@ export class MemoryCore {
         return { type: "e2eeBody", ...this.e2ee.approveBody() };
       case "pageHistory":
         this.page(command.page);
-        return { type: "history", history: this.history.history(command.page, command.window) };
+        return { type: "history", history: this.history.history(command.page, command.window, command) };
       case "pageVersion":
         this.page(command.page);
-        return { type: "version", version: this.history.version(command.page, command.version, command.compare) };
+        return { type: "version", version: this.history.version(command.page, command.version, command.compare, command.window ?? null) };
       case "restoreVersion": {
         const p = this.page(command.page);
         const snap = this.history.restoring(command.page, command.version);

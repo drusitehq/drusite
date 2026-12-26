@@ -10,7 +10,7 @@
 //! The app drives it (`Supervisor::convert`): [`Core::conversion_batch`] gives a batch, and
 //! [`Core::conversion_done`] takes what the server switched.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
@@ -20,7 +20,48 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api::{ApiError, ErrorCode};
+use crate::attachments::Seal;
 use crate::engine::Core;
+
+/// The most files asked about in one request (the server takes as many).
+const FILES_ASKED: usize = 5000;
+
+/// What the server said of the files in documents to be sealed: whether each is really there, put by
+/// someone who had it.
+#[derive(Debug, Default)]
+pub struct Placed(HashMap<Uuid, HashMap<String, bool>>);
+
+impl Placed {
+    /// Takes the server's answer to `asked`, one of [`Core::conversion_questions`]. What it can't say
+    /// yet is left out, and asked again.
+    pub fn take(&mut self, asked: &Value, answer: &Value) {
+        let pairs = |v: &Value, key: &str| -> HashSet<(Uuid, String)> {
+            let list = |v: &Value| v.as_array().cloned().unwrap_or_default();
+            list(&v["docs"])
+                .iter()
+                .filter_map(|d| Some((d["doc"].as_str()?.parse::<Uuid>().ok()?, list(&d[key]))))
+                .flat_map(|(doc, files)| {
+                    files
+                        .into_iter()
+                        .filter_map(move |f| Some((doc, f.as_str()?.to_owned())))
+                })
+                .collect()
+        };
+        let there = pairs(answer, "files");
+        let later = pairs(answer, "later");
+        for (doc, file) in pairs(asked, "files") {
+            let pair = (doc, file);
+            if !later.contains(&pair) {
+                let is = there.contains(&pair);
+                self.0.entry(pair.0).or_default().insert(pair.1, is);
+            }
+        }
+    }
+
+    fn says(&self, doc: &Uuid, file: &str) -> Option<bool> {
+        self.0.get(doc)?.get(file).copied()
+    }
+}
 
 /// A document's bytes, and its version vector, encoded.
 type Whole = (Vec<u8>, Vec<u8>);
@@ -52,7 +93,7 @@ impl Core {
                 })
             })
             .collect();
-        Ok(json!({ "to": "encrypted", "keys": keys }))
+        Ok(json!({ "to": "encrypted", "keys": keys, "checksFiles": true }))
     }
 
     /// Turning encryption off for the open workspace (an owner), for `POST …/encryption`: with the
@@ -110,6 +151,9 @@ impl Core {
         if !first && to == "encrypting" {
             let docs = self.converting_docs()?;
             crate::e2ee::turned_on_again(&mut self.store, &ws, &docs)?;
+        }
+        if to == "encrypting" && self.converting_to().as_deref() != Some(to) {
+            self.sealed_blobs.clear();
         }
         crate::e2ee::set_converting(&mut self.store, &ws, Some(to))?;
         if first && to == "encrypting" {
@@ -213,48 +257,40 @@ impl Core {
         })
     }
 
-    /// The attachment blocks of the pages in `docs`, sealed or not.
-    fn files_of(&self, docs: &[Uuid], sealed: bool) -> Result<BTreeSet<String>, ApiError> {
+    /// The files `doc` shows, those with a key or those without: a page's blocks', or the icons and
+    /// covers of the pages a tree or the workspace lists (and the workspace's icon library).
+    fn files_in(&self, doc: Uuid, sealed: bool) -> Result<BTreeSet<String>, ApiError> {
         let mut out = BTreeSet::new();
-        // The workspace document (or a restricted tree) carries the pages' icons and covers.
-        let entries = docs.iter().any(|d| {
-            d == self.workspace.id().as_uuid()
-                || self.workspace.tree_ids().iter().any(|t| t.as_uuid() == d)
-        });
-        if entries {
-            for (_, file) in crate::attachments::entry_files(&self.workspace) {
-                if file.sealed.is_some() == sealed {
+        if self.kind_of_doc(doc) != WireKind::Page {
+            for (entry, file) in crate::attachments::entry_files(&self.workspace) {
+                if file.sealed.is_some() == sealed && self.entry_at(&entry).0 == doc {
                     out.insert(file.blob);
                 }
             }
+            return Ok(out);
         }
-        for doc in docs {
-            let page = PageId::from_uuid(*doc);
-            let blocks = match self.open.get(&page) {
-                Some(o) => o.page.blocks()?,
-                None => match self.store.load_page(page) {
-                    Ok((p, _)) => p.blocks()?,
-                    Err(_) => continue,
-                },
-            };
-            for b in blocks {
-                if let Some((blob, s)) = crate::attachments::block_file(&b.kind)
-                    && s.is_some() == sealed
-                {
-                    out.insert(blob.to_owned());
-                }
+        let page = PageId::from_uuid(doc);
+        let blocks = match self.open.get(&page) {
+            Some(o) => o.page.blocks()?,
+            None => match self.store.load_page(page) {
+                Ok((p, _)) => p.blocks()?,
+                Err(_) => return Ok(out),
+            },
+        };
+        for b in blocks {
+            if let Some((blob, s)) = crate::attachments::block_file(&b.kind)
+                && s.is_some() == sealed
+            {
+                out.insert(blob.to_owned());
             }
         }
+        out.retain(|b| crate::attachments::is_blob_id(b));
         Ok(out)
     }
 
-    /// Up to `max` documents this device has converted, as the body of
-    /// `POST …/encryption/documents`; none when there's nothing it can do now.
-    pub fn conversion_batch(&mut self, max: usize) -> Result<Option<Value>, ApiError> {
-        let Some(to) = self.converting_to() else {
-            return Ok(None);
-        };
-        let ws = *self.workspace.id().as_uuid();
+    /// Up to `max` documents this device can convert now: still standard (to encrypt) or sealed (to
+    /// decrypt), and synced.
+    fn to_convert(&self, encrypting: bool, max: usize) -> Result<Vec<Uuid>, ApiError> {
         let ready: HashSet<Uuid> = self
             .sync
             .as_ref()
@@ -267,53 +303,100 @@ impl Core {
             })
             .unwrap_or_default();
         let readable = self.readable().map_err(ApiError::from)?;
-        let encrypting = to == "encrypting";
-        if !encrypting && !crate::e2ee::is_turned_off(&self.store, &ws)? {
-            return Ok(None);
-        }
-        // The documents to convert: still standard (to encrypt) or sealed (to decrypt), synced.
-        let candidates: Vec<Uuid> = self
+        Ok(self
             .converting_docs()?
             .into_iter()
             .filter(|d| ready.contains(d) && readable.is(d, || self.container_of(*d)) == encrypting)
             .take(max)
-            .collect();
+            .collect())
+    }
+
+    /// Before [`Self::conversion_batch`] turns encryption on for documents: which files without a
+    /// key they name, for the server to say where they really are (`POST …/encryption/files`), a
+    /// request each. Whoever wrote a page may have named a file they haven't got, and a key there
+    /// would give it to them. The server knows who had what; this device doesn't.
+    pub fn conversion_questions(&self, max: usize) -> Result<Vec<Value>, ApiError> {
+        if self.converting_to().as_deref() != Some("encrypting") {
+            return Ok(Vec::new());
+        }
+        let mut out = Vec::new();
+        let mut docs = Vec::new();
+        let mut room = FILES_ASKED;
+        for doc in self.to_convert(true, max)? {
+            let files: Vec<String> = self.files_in(doc, false)?.into_iter().collect();
+            let mut rest = files.as_slice();
+            while !rest.is_empty() {
+                let (now, later) = rest.split_at(rest.len().min(room));
+                docs.push(json!({ "doc": doc, "files": now }));
+                room -= now.len();
+                rest = later;
+                if room == 0 {
+                    out.push(json!({ "docs": std::mem::take(&mut docs) }));
+                    room = FILES_ASKED;
+                }
+            }
+        }
+        if !docs.is_empty() {
+            out.push(json!({ "docs": docs }));
+        }
+        Ok(out)
+    }
+
+    /// Up to `max` documents this device has converted, as the body of
+    /// `POST …/encryption/documents`; none when there's nothing it can do now. To turn encryption on,
+    /// `placed` is what the server said of the files in them ([`Self::conversion_questions`]); None
+    /// from a server before 0.14.1, which gives any file of the workspace to any member who names it,
+    /// so that a key beside it gives away nothing more.
+    pub fn conversion_batch(
+        &mut self,
+        max: usize,
+        placed: Option<&Placed>,
+    ) -> Result<Option<Value>, ApiError> {
+        let Some(to) = self.converting_to() else {
+            return Ok(None);
+        };
+        let ws = *self.workspace.id().as_uuid();
+        let encrypting = to == "encrypting";
+        if !encrypting && !crate::e2ee::is_turned_off(&self.store, &ws)? {
+            return Ok(None);
+        }
+        let candidates = self.to_convert(encrypting, max)?;
         if candidates.is_empty() {
             return Ok(None);
         }
-        let pages: Vec<Uuid> = candidates
-            .iter()
-            .copied()
-            .filter(|d| self.kind_of_doc(*d) == WireKind::Page)
-            .collect();
-        // Their files first, from the server if they aren't here: a page waits for its own.
-        let files = self.files_of(&pages, !encrypting)?;
-        let missing: Vec<String> = files
-            .iter()
-            .filter(|b| self.store.blob(b).ok().flatten().is_none())
-            .cloned()
-            .collect();
-        for b in &missing {
-            self.wanted_blobs.insert(b.clone());
+        // Their files first, from the server if they aren't here: a document waits for its own.
+        let mut waiting: HashSet<Uuid> = HashSet::new();
+        let mut files: HashMap<Uuid, BTreeSet<String>> = HashMap::new();
+        for doc in &candidates {
+            let mut theirs = self.files_in(*doc, !encrypting)?;
+            if let Some(placed) = placed.filter(|_| encrypting) {
+                // One the server hasn't been asked about, or couldn't say yet: next time. One that
+                // isn't really there stays without a key, and the document goes on without it.
+                if theirs.iter().any(|b| placed.says(doc, b).is_none()) {
+                    waiting.insert(*doc);
+                    continue;
+                }
+                theirs.retain(|b| placed.says(doc, b) == Some(true));
+            }
+            let mut here = BTreeSet::new();
+            for b in theirs {
+                if self.store.has_blob(&b).map_err(corrupt)? {
+                    here.insert(b);
+                } else if !self.gone_blobs.contains(&b) {
+                    self.wanted_blobs.insert(b);
+                    waiting.insert(*doc);
+                }
+            }
+            if !waiting.contains(doc) && !here.is_empty() {
+                files.insert(*doc, here);
+            }
         }
-        let waiting: HashSet<Uuid> = if missing.is_empty() {
-            HashSet::new()
-        } else {
-            pages
-                .iter()
-                .copied()
-                .filter(|p| {
-                    self.files_of(&[*p], !encrypting)
-                        .is_ok_and(|f| f.iter().any(|b| missing.contains(b)))
-                })
-                .collect()
-        };
-        let here: Vec<String> = files.into_iter().filter(|b| !missing.contains(b)).collect();
-        if !here.is_empty() {
+        if !files.is_empty() {
             if encrypting {
-                self.seal_files_for_conversion(&here)?;
+                self.seal_files_for_conversion(&files)?;
             } else {
-                self.open_files_for_conversion(&here)?;
+                let all: BTreeSet<String> = files.into_values().flatten().collect();
+                self.open_files_for_conversion(&all.into_iter().collect::<Vec<_>>())?;
             }
         }
         let sealer = if encrypting {
@@ -425,14 +508,18 @@ impl Core {
         Ok(())
     }
 
-    /// Files of a workspace being encrypted: sealed with keys of their own, in their blocks, and
-    /// sent again sealed.
-    fn seal_files_for_conversion(&mut self, blobs: &[String]) -> Result<(), ApiError> {
-        self.seal_attachment_blocks(blobs)?;
-        for b in blobs {
-            if let Some(bytes) = self.store.blob(b)? {
-                self.store.put_blob(b, &bytes, false).map_err(corrupt)?;
-                self.store.set_blob_pending(b).map_err(corrupt)?;
+    /// Files of a workspace being encrypted, by the document each is in: sealed with keys of their
+    /// own, there and nowhere else, and sent again sealed.
+    fn seal_files_for_conversion(
+        &mut self,
+        files: &HashMap<Uuid, BTreeSet<String>>,
+    ) -> Result<(), ApiError> {
+        for b in self.seal_files(&Seal::In(files))? {
+            if let Some(bytes) = self.store.blob(&b)?
+                && self.sealed_blobs.insert(b.clone())
+            {
+                self.store.put_blob(&b, &bytes, false).map_err(corrupt)?;
+                self.store.set_blob_pending(&b).map_err(corrupt)?;
             }
         }
         Ok(())

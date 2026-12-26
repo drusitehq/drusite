@@ -195,7 +195,10 @@ export async function release(client: CoreClient, id: string): Promise<Approval>
   return client.api<Approval>("POST", `api/v1/account/approvals/${id}/release`);
 }
 
-/** The asking device, once another device answered: reveals its nonce and answers the code to show. */
+/**
+ * The asking device, once another device answered: reveals its nonce and answers the code to show.
+ * Asked again for the same one (after a restart), it's the same code.
+ */
 export async function revealCode(client: CoreClient, approval: Approval): Promise<string> {
   const keys = await client.api<{ keys: { signingPublic: string } | null }>("GET", "api/v1/account/keys");
   if (!keys.keys) throw new Error(t("This account has no encryption keys any more."));
@@ -203,8 +206,18 @@ export async function revealCode(client: CoreClient, approval: Approval): Promis
     { type: "e2eeReveal", approval: JSON.stringify(approval), accountSigning: keys.keys.signingPublic },
     "e2eeCode",
   );
-  await client.api("POST", `api/v1/account/approvals/${approval.id}/reveal`, JSON.parse(r.body ?? "null"));
+  if (approval.state === "answered") {
+    await client.api("POST", `api/v1/account/approvals/${approval.id}/reveal`, JSON.parse(r.body ?? "null"));
+  }
   return r.code;
+}
+
+/**
+ * The person says the other device shows the code this one does. This device takes no keys before:
+ * a server in the middle could say it was approved when the codes differed.
+ */
+export async function confirmCode(client: CoreClient, code: string): Promise<void> {
+  await client.e2ee({ type: "e2eeConfirmCode", code }, "done");
 }
 
 export async function approval(client: CoreClient, id: string): Promise<Approval> {

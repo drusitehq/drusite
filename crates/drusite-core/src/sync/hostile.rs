@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::SyncError;
-use crate::api::{Command, Edit, Response};
+use crate::api::{Command, E2eeStatus, Edit, Response};
 use crate::{Core, StoreKey};
 
 const USER: Uuid = Uuid::from_u128(0x0193_f2a0_0000_7000_8000_0000_0000_00aa);
@@ -281,7 +281,7 @@ fn a_conversion_back_needs_proof_from_someone_with_the_key() {
     // The server says an owner turned encryption off: nothing is converted, no file goes readable,
     // and the workspace stays encrypted.
     mac.core.conversion_started("decrypting").unwrap();
-    assert_eq!(mac.core.conversion_batch(20).unwrap(), None);
+    assert_eq!(mac.core.conversion_batch(20, None).unwrap(), None);
     assert_ne!(
         mac.core.attachment_for_upload(&blob).unwrap().as_deref(),
         Some(&b"hi"[..])
@@ -719,6 +719,7 @@ fn a_private_page_isnt_sealed_for_the_workspace_because_its_listed_there() {
                 user: USER.as_bytes().to_vec(),
                 account_version: 1,
                 certificate,
+                scope: Vec::new(),
             }],
             ..Default::default()
         }))
@@ -986,6 +987,404 @@ fn approving_gives_the_keys_only_to_the_device_whose_code_was_compared() {
     // Taken up again, it's compared again.
     let nonce = answer(&mut mac);
     assert!(approve(&mut mac, &with(&real, &nonce, &phones)).is_err());
+}
+
+/// A device asking for the keys, and the exchange as its server passes it on.
+struct Asking {
+    phone: Core,
+    id: Uuid,
+    /// The server's record of the request, with what each side sent so far.
+    approval: Value,
+    _dir: tempfile::TempDir,
+}
+
+impl Asking {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let mut phone =
+            Core::open(dir.path(), &StoreKey::generate().unwrap(), Box::new(|_| {})).unwrap();
+        let id = Uuid::now_v7();
+        let Response::E2eeBody { body } = phone.handle(Command::E2eeRequestApproval).unwrap()
+        else {
+            panic!()
+        };
+        let mut approval: Value = serde_json::from_str(&body).unwrap();
+        approval["id"] = json!("r1");
+        approval["device"] = json!(id);
+        Self {
+            phone,
+            id,
+            approval,
+            _dir: dir,
+        }
+    }
+
+    /// The code it shows for an approver with this certificate (of `account`) and nonce.
+    fn code(
+        &mut self,
+        account: &Value,
+        certificate: &Value,
+        nonce: &Value,
+    ) -> Result<String, crate::api::ApiError> {
+        self.approval["approverCertificate"] = certificate.clone();
+        self.approval["approverNonce"] = nonce.clone();
+        match self.phone.handle(Command::E2eeReveal {
+            approval: self.approval.to_string(),
+            account_signing: account["signingPublic"].as_str().unwrap().to_owned(),
+        })? {
+            Response::E2eeCode { code, body } => {
+                let body: Value = serde_json::from_str(&body.unwrap()).unwrap();
+                self.approval["newNonce"] = body["nonce"].clone();
+                Ok(code)
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// Takes up the request on `mac`: what the server passes to the phone.
+    fn answered(&mut self, mac: &mut Device) -> Result<String, crate::api::ApiError> {
+        let Response::E2eeBody { body } = mac.run(Command::E2eeAnswer {
+            approval: self.approval.to_string(),
+        }) else {
+            panic!()
+        };
+        let nonce = serde_json::from_str::<Value>(&body).unwrap()["nonce"].clone();
+        let account = mac.account.clone();
+        self.code(&account, &account["devices"][0]["certificate"], &nonce)
+    }
+
+    /// The person compared the codes on `mac`, and approved.
+    fn approved(&self, mac: &mut Device) -> (String, Value) {
+        let approval = self.approval.to_string();
+        let Response::E2eeCode { code, .. } = mac.run(Command::E2eeApproverCode {
+            approval: approval.clone(),
+        }) else {
+            panic!()
+        };
+        let Response::E2eeBody { body } = mac.run(Command::E2eeApprove { approval }) else {
+            panic!()
+        };
+        (code, serde_json::from_str(&body).unwrap())
+    }
+
+    fn confirm(&mut self, code: &str) -> bool {
+        let code = code.to_owned();
+        self.phone.handle(Command::E2eeConfirmCode { code }).is_ok()
+    }
+
+    /// What it makes of the server's record of the account, given `yes` as the approval.
+    fn adopt(&mut self, account: &Value, version: u32, changes: &Value, yes: &Value) -> E2eeStatus {
+        let keys = json!({
+            "user": USER, "thisDevice": self.id,
+            "keys": {
+                "version": version,
+                "signingPublic": account["signingPublic"],
+                "encryptionPublic": account["encryptionPublic"],
+                "sealedPrivate": account["sealedPrivate"],
+                "recoveryPublic": account["recoveryPublic"],
+                "rootWrappedRecovery": account["rootWrappedRecovery"],
+                "keyChanges": changes,
+                "device": yes,
+            }
+        })
+        .to_string();
+        match self.phone.handle(Command::E2eeSync { keys }).unwrap() {
+            Response::E2ee { status, .. } => status,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn holds_nothing(&mut self) -> bool {
+        matches!(
+            self.phone.handle(Command::E2eeLocal).unwrap(),
+            Response::E2ee {
+                status: E2eeStatus::Unknown | E2eeStatus::Waiting,
+                ..
+            }
+        )
+    }
+}
+
+#[test]
+fn a_new_device_takes_only_the_account_its_approver_signed_for() {
+    // As it should go. Until the person says the codes are the same, nothing is taken.
+    let mut mac = Device::new();
+    let mut asking = Asking::new();
+    let code = asking.answered(&mut mac).unwrap();
+    let (macs, yes) = asking.approved(&mut mac);
+    assert_eq!(code, macs);
+    let account = mac.account.clone();
+    let none = json!([]);
+    assert_eq!(asking.adopt(&account, 1, &none, &yes), E2eeStatus::Waiting);
+    assert!(!asking.confirm(if code == "000000" { "000001" } else { "000000" }));
+    assert!(asking.holds_nothing());
+    assert!(asking.confirm(&code));
+    assert_eq!(
+        asking.adopt(&account, 1, &none, &yes),
+        E2eeStatus::Ready { version: 1 }
+    );
+
+    // An account of the server's own, once the codes were compared: wrapped to the new device and
+    // certified as an approval is, with what the real approver signed, with nothing, or signed by a
+    // device of that account.
+    let mut servers = Device::new();
+    for attempt in 0..3 {
+        let mut asking = Asking::new();
+        let code = asking.answered(&mut mac).unwrap();
+        let (_, yes) = asking.approved(&mut mac);
+        assert!(asking.confirm(&code));
+        // The server plays the new device to its own account's device, to get what it would sign.
+        let mut forged = {
+            let Response::E2eeBody { body } = servers.run(Command::E2eeAnswer {
+                approval: asking.approval.to_string(),
+            }) else {
+                panic!()
+            };
+            let nonce = serde_json::from_str::<Value>(&body).unwrap()["nonce"].clone();
+            asking.approval["approverNonce"] = nonce;
+            asking.approved(&mut servers).1
+        };
+        match attempt {
+            0 => forged["statement"] = yes["statement"].clone(),
+            1 => forged["statement"] = Value::Null,
+            _ => {}
+        }
+        let theirs = servers.account.clone();
+        assert_eq!(
+            asking.adopt(&theirs, 1, &none, &forged),
+            E2eeStatus::Unproven
+        );
+        assert!(asking.holds_nothing());
+        // It asks again rather than waiting on.
+        assert_ne!(asking.adopt(&account, 1, &none, &yes), E2eeStatus::Waiting);
+        assert!(asking.holds_nothing());
+    }
+}
+
+#[test]
+fn what_an_approver_signed_counts_for_that_exchange_only() {
+    let mut mac = Device::new();
+    let mut asking = Asking::new();
+    asking.answered(&mut mac).unwrap();
+    let (_, before) = asking.approved(&mut mac);
+    // The same device asks again, with new keys.
+    let Response::E2eeBody { body } = asking.phone.handle(Command::E2eeRequestApproval).unwrap()
+    else {
+        panic!()
+    };
+    asking.approval = serde_json::from_str(&body).unwrap();
+    asking.approval["id"] = json!("r2");
+    asking.approval["device"] = json!(asking.id);
+    let code = asking.answered(&mut mac).unwrap();
+    let (_, mut yes) = asking.approved(&mut mac);
+    assert!(asking.confirm(&code));
+    yes["statement"] = before["statement"].clone();
+    let account = mac.account.clone();
+    assert_eq!(
+        asking.adopt(&account, 1, &json!([]), &yes),
+        E2eeStatus::Unproven
+    );
+}
+
+#[test]
+fn a_rejected_code_gives_the_new_device_nothing_whatever_the_server_says() {
+    // The server stands between the two: the new device sees an approver of the server's, whose
+    // code is another. The person rejects it there; the server tells the new device it's approved.
+    let mut servers = Device::new();
+    let mut asking = Asking::new();
+    asking.answered(&mut servers).unwrap();
+    let (_, yes) = asking.approved(&mut servers);
+    let theirs = servers.account.clone();
+    assert_eq!(
+        asking.adopt(&theirs, 1, &json!([]), &yes),
+        E2eeStatus::Waiting
+    );
+    assert!(asking.holds_nothing());
+}
+
+#[test]
+fn a_new_device_shows_its_code_to_one_approver_only() {
+    let mut mac = Device::new();
+    let mut other = Device::new();
+    let mut asking = Asking::new();
+    let code = asking.answered(&mut mac).unwrap();
+    // The same again (it restarted): the same code.
+    let (account, seen) = (mac.account.clone(), asking.approval.clone());
+    let again = asking.code(
+        &account,
+        &seen["approverCertificate"],
+        &seen["approverNonce"],
+    );
+    assert_eq!(again.unwrap(), code);
+    // Its nonce is out: another nonce or device could be chosen for its code.
+    let nonce = json!(B64.encode(random::<32>()));
+    let refused = asking.code(&account, &seen["approverCertificate"], &nonce);
+    assert_eq!(
+        refused.unwrap_err().code,
+        crate::api::ErrorCode::OtherApprover
+    );
+    assert!(asking.answered(&mut other).is_err());
+}
+
+#[test]
+fn keys_replaced_before_a_new_device_took_them_follow_by_signed_steps() {
+    let next = AccountKeys::generate(&mut OsRandom).unwrap();
+    let root = SymKey::generate(&mut OsRandom).unwrap();
+    for honest in [true, false] {
+        let mut mac = Device::new();
+        let mut asking = Asking::new();
+        let code = asking.answered(&mut mac).unwrap();
+        let (_, yes) = asking.approved(&mut mac);
+        assert!(asking.confirm(&code));
+        // Version 2, given to the new device as it's listed by then.
+        let signer = if honest {
+            crate::e2ee::account_signing(&mac.core.store)
+        } else {
+            SigningKeyPair::generate(&mut OsRandom).unwrap()
+        };
+        let public = |v: &Value| EncryptionPublic::from_bytes(&bytes(v)).unwrap();
+        let encryption = public(&asking.approval["encryptionPublic"]);
+        let mut context = USER.as_bytes().to_vec();
+        context.extend(2u32.to_be_bytes());
+        context.extend(asking.id.as_bytes());
+        let certificate = drusite_e2ee::identity::DeviceCertificate {
+            user: *USER.as_bytes(),
+            account_version: 2,
+            device: *asking.id.as_bytes(),
+            signing: drusite_e2ee::identity::SigningPublic(
+                bytes(&asking.approval["signingPublic"]).try_into().unwrap(),
+            ),
+            encryption: encryption.clone(),
+            created_ms: 1,
+            agent: false,
+        }
+        .issue(&next.signing)
+        .unwrap();
+        let wrapped = wrap_key(
+            &encryption,
+            WrapPurpose::RootToDevice,
+            &context,
+            &root,
+            &mut OsRandom,
+        )
+        .unwrap();
+        let sealed = next.seal(&root, USER.as_bytes(), 2, &mut OsRandom).unwrap();
+        let account = json!({
+            "signingPublic": B64.encode(next.signing.public().0),
+            "encryptionPublic": B64.encode(next.encryption.public().as_bytes()),
+            "sealedPrivate": B64.encode(sealed),
+            "recoveryPublic": mac.account["recoveryPublic"],
+            "rootWrappedRecovery": mac.account["rootWrappedRecovery"],
+        });
+        let step = KeyChange::sign(next.public(*USER.as_bytes(), 2), &signer).unwrap();
+        let changes = json!([
+            { "version": 1, "keyChange": null },
+            { "version": 2, "keyChange": B64.encode(step) },
+        ]);
+        let given = json!({
+            "certificate": B64.encode(certificate), "rootWrapped": B64.encode(wrapped),
+            "statement": yes["statement"],
+        });
+        let keys = json!({
+            "user": USER, "thisDevice": asking.id,
+            "keys": {
+                "version": 2, "signingPublic": account["signingPublic"],
+                "encryptionPublic": account["encryptionPublic"],
+                "sealedPrivate": account["sealedPrivate"],
+                "recoveryPublic": account["recoveryPublic"],
+                "rootWrappedRecovery": account["rootWrappedRecovery"],
+                "keyChanges": changes, "device": given,
+            }
+        });
+        let synced = asking.phone.handle(Command::E2eeSync {
+            keys: keys.to_string(),
+        });
+        if honest {
+            let Ok(Response::E2ee { status, .. }) = synced else {
+                panic!("{synced:?}")
+            };
+            assert_eq!(status, E2eeStatus::Ready { version: 2 });
+        } else {
+            assert!(synced.is_err(), "{synced:?}");
+            assert!(asking.holds_nothing());
+        }
+    }
+}
+
+#[test]
+fn an_agent_token_gets_only_the_keys_of_workspaces_it_was_made_for() {
+    let mut mac = Device::new();
+    let mut made = |name: &str| {
+        mac.run(Command::CreateWorkspace {
+            name: name.into(),
+            icon: String::new(),
+            encrypted: true,
+        });
+        *mac.core.workspace_id().as_uuid()
+    };
+    let (chosen, other) = (made("Chosen"), made("Other"));
+    let Response::AgentTokenMade { body, .. } = mac.run(Command::MakeAgentToken {
+        workspaces: vec![chosen.to_string()],
+    }) else {
+        panic!()
+    };
+    let token: Value = serde_json::from_str(&body).unwrap();
+    let id: Uuid = token["id"].as_str().unwrap().parse().unwrap();
+    // The server offers it as one of a workspace's tokens, with whatever scope it likes.
+    let given = |mac: &mut Device, ws: Uuid, scope: Vec<u8>, rotate: bool| {
+        mac.run(Command::SwitchWorkspace {
+            workspace: drusite_model::WorkspaceId::from_uuid(ws),
+        });
+        mac.core.sync_start().unwrap();
+        let sent = mac
+            .receive(Body::KeyWork(KeyWork {
+                workspace: ws.as_bytes().to_vec(),
+                container: ws.as_bytes().to_vec(),
+                epoch: 1,
+                waiting: Vec::new(),
+                rotate,
+                keep: Vec::new(),
+                tokens: vec![drusite_proto::DeviceCertificate {
+                    device: id.as_bytes().to_vec(),
+                    user: USER.as_bytes().to_vec(),
+                    account_version: 1,
+                    certificate: bytes(&token["certificate"]),
+                    scope,
+                }],
+            }))
+            .unwrap();
+        sent.iter()
+            .map(|m| match &m.body {
+                Some(client_message::Body::ShareKeys(s)) => s.token_keys.len(),
+                Some(client_message::Body::Rotate(r)) => r.token_keys.len(),
+                _ => 0,
+            })
+            .sum::<usize>()
+    };
+    let scope = bytes(&token["scope"]);
+    for rotate in [false, true] {
+        assert_eq!(given(&mut mac, chosen, scope.clone(), rotate), 1);
+        assert_eq!(given(&mut mac, other, scope.clone(), rotate), 0);
+        // Without the person's word, or with another's.
+        assert_eq!(given(&mut mac, chosen, Vec::new(), rotate), 0);
+        let forged = drusite_e2ee::token::Scope {
+            user: *USER.as_bytes(),
+            account_version: 1,
+            token: *id.as_bytes(),
+            workspaces: vec![*chosen.as_bytes(), *other.as_bytes()],
+        }
+        .sign(&SigningKeyPair::generate(&mut OsRandom).unwrap())
+        .unwrap();
+        assert_eq!(given(&mut mac, other, forged, rotate), 0);
+    }
+    // Another token's scope isn't its own.
+    let Response::AgentTokenMade { body, .. } = mac.run(Command::MakeAgentToken {
+        workspaces: vec![chosen.to_string(), other.to_string()],
+    }) else {
+        panic!()
+    };
+    let wider: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(given(&mut mac, other, bytes(&wider["scope"]), false), 0);
 }
 
 #[test]

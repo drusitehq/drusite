@@ -76,7 +76,8 @@ const shell: NativeShell = {
 const SHELL_EVENT = "drusite://shell";
 
 // The Mac menu bar's Undo and Redo, for what has the focus (crates/drusite-app/src/shell.rs).
-void listen<MenuEdit>("drusite://edit", (e) => menuEdit(e.payload));
+// (In the browser this file is only bundled, never used.)
+if ("__TAURI_INTERNALS__" in window) void listen<MenuEdit>("drusite://edit", (e) => menuEdit(e.payload));
 
 export const tauriTransport: Transport = {
   ...(mobile ? {} : pickers),

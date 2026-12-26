@@ -7,7 +7,7 @@
 //
 //   node scripts/compress.mjs [dist-web]
 
-import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 
@@ -30,8 +30,11 @@ const BUDGET = {
    *  Raised from 2 401 000 for what a device checks for itself before it believes its server or
    *  another person's edit (drusite-core's e2ee and sync: what may go out readable, whose keys and
    *  pages, which answers it asked for) and what a formula may cost (drusite-formula's budget),
-   *  about 38 kB; with room for about 10 kB more. */
-  wasm: 2_439_000,
+   *  about 38 kB; with room for about 10 kB more.
+   *  Raised from 2 439 000 for proving who wrote a conflicting answer (drusite-crdt's page/wrote),
+   *  histories that come in parts, what an approving device signs, and where a file gets its key,
+   *  about 22 kB; with room for about 10 kB more. */
+  wasm: 2_471_000,
   /** Raised from 187 000 for opening links in a page (editor/links.ts), about 1.5 kB; from
    *  190 000 for every page's icon, cover and description (lib/page/) and the sidebar's Upcoming
    *  events (lib/calendar/), about 3.5 kB. Their pickers and screens load on their own. Raised
@@ -223,6 +226,19 @@ for (const path of files(root)) {
   else if (MATH.test(path.split("/").pop())) sizes.math += br.length;
   else if (LANGUAGE.test(path.split("/").pop())) sizes.language = Math.max(sizes.language, br.length);
   else if (path.endsWith(".js")) sizes.js += br.length;
+}
+
+// The page's script waits for the app's chunks, so none of them may import it: each would wait for the
+// other, and the page stays blank with nothing to say why. And what the service worker is to keep has
+// to be there, or it never installs.
+const text = (name) => readFileSync(join(root, name), "utf8");
+const entry = /<script type="module"[^>]* src="\/([^"]+)"/.exec(text("index.html"))?.[1];
+const waiting = files(root).filter((p) => p.endsWith(".js") && !p.endsWith(entry) && !p.endsWith("sw.js") && readFileSync(p, "utf8").includes(entry.split("/").pop()));
+const kept = JSON.parse(/const FILES = (\[[^\]]*\])/.exec(text("sw.js"))[1]);
+const missing = kept.filter((f) => f !== "/" && !existsSync(join(root, f)));
+if (!entry || waiting.length || missing.length) {
+  console.error(`The web app wouldn't start: ${entry ?? "its page has no script"}${waiting.length ? `, which it waits for, is imported by ${waiting.join(", ")}` : ""}${missing.length ? `; missing: ${missing.join(", ")}` : ""}.`);
+  process.exit(1);
 }
 
 let over = false;

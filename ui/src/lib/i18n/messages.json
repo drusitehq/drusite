@@ -4423,6 +4423,11 @@
    "lib/TokenReveal.svelte"
   ]
  },
+ "Made by an older Drusite: it stops working when an encrypted workspace's key is next replaced. Rotate it to keep it working.": {
+  "files": [
+   "lib/security/AgentTokens.svelte"
+  ]
+ },
  "Made {date}": {
   "files": [
    "lib/security/Security.svelte"
@@ -5495,6 +5500,11 @@
   "files": [
    "lib/notify/MeetingCard.svelte",
    "panel/panel.ts"
+  ]
+ },
+ "Now approve it on your other device:": {
+  "files": [
+   "lib/security/Asking.svelte"
   ]
  },
  "Number": {
@@ -7095,6 +7105,11 @@
    "lib/page/IconPicker.svelte"
   ]
  },
+ "Say here too whether both show the same code. If they don't, someone may be in between.": {
+  "files": [
+   "lib/security/Security.svelte"
+  ]
+ },
  "Sea": {
   "files": [
    "lib/page/covers.ts"
@@ -7494,6 +7509,7 @@
  },
  "Show more": {
   "files": [
+   "lib/history/VersionHistory.svelte",
    "lib/tags/Tags.svelte"
   ]
  },
@@ -7732,6 +7748,7 @@
  },
  "Someone": {
   "files": [
+   "lib/clash/words.ts",
    "lib/history/words.ts",
    "lib/updates/UpdatesPanel.svelte",
    "lib/workspaces/Groups.svelte"
@@ -8251,6 +8268,12 @@
    "lib/security/Asking.svelte"
   ]
  },
+ "The codes match": {
+  "files": [
+   "lib/security/Asking.svelte",
+   "lib/security/Security.svelte"
+  ]
+ },
  "The codes match: approve": {
   "files": [
    "lib/security/ApprovalDialog.svelte"
@@ -8533,6 +8556,12 @@
    "lib/security/Conversion.svelte"
   ]
  },
+ "They're different": {
+  "files": [
+   "lib/security/Asking.svelte",
+   "lib/security/Security.svelte"
+  ]
+ },
  "They're one entry now. The other one is in the trash.": {
   "files": [
    "lib/page/SameDay.svelte"
@@ -8620,6 +8649,11 @@
    "lib/notify/NotifySettings.svelte"
   ]
  },
+ "This device couldn't check whose keys it was given, so it didn't take them. Update Drusite on your other device and on your server, then ask again.": {
+  "files": [
+   "lib/security/Asking.svelte"
+  ]
+ },
  "This device signed in, but doesn't have your keys yet.": {
   "files": [
    "lib/security/Security.svelte"
@@ -8628,6 +8662,11 @@
  "This device started checking it before Drusite restarted. Start again to compare a new code.": {
   "files": [
    "lib/security/ApprovalDialog.svelte"
+  ]
+ },
+ "This device takes your keys once you approve it there.": {
+  "files": [
+   "lib/security/Security.svelte"
   ]
  },
  "This device was removed from your keys on another device. Open them again to go on.": {

@@ -16,7 +16,7 @@ the same version.
 |---|---|
 | Every 0.x release as you restart or pull | `0` |
 | Every patch of 0.14 | `0.14` |
-| Exactly one version, upgraded when you choose | `0.14.0` (or pin a digest) |
+| Exactly one version, upgraded when you choose | `0.14.1` (or pin a digest) |
 | A pre-release | its own version, such as `0.11.0-beta.1` |
 
 `latest` follows the newest release across major versions; prefer `0`.

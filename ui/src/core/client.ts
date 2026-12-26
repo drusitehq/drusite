@@ -519,21 +519,39 @@ export class CoreClient {
     return this.call(command, expected);
   }
 
-  /** A page's versions, newest first, grouped by `window` seconds (0: every change). */
-  async pageHistory(page: PageId, window: number): Promise<History> {
-    return (await this.call({ type: "pageHistory", page, window }, "history"))
-      .history;
+  /**
+   * A page's versions, newest first, grouped by `window` seconds (0: every change): the newest, or
+   * those before the version `before`. `earlier` says whether there are more.
+   */
+  async pageHistory(
+    page: PageId,
+    window: number,
+    part: { before?: string; limit?: number; onlyNamed?: boolean } = {},
+  ): Promise<History> {
+    return (
+      await this.call({ type: "pageHistory", page, window, ...part }, "history")
+    ).history;
   }
 
-  /** A version as it looked, with what changed since `compare` highlighted. */
+  /**
+   * A version as it looked, with what changed since `compare` highlighted, or else since the one
+   * before it in the list grouped by `window`.
+   */
   async pageVersion(
     page: PageId,
     version: string,
     compare: string | null,
+    window?: number,
   ): Promise<VersionView> {
     return (
       await this.call(
-        { type: "pageVersion", page, version, compare },
+        {
+          type: "pageVersion",
+          page,
+          version,
+          compare,
+          ...(window === undefined ? {} : { window }),
+        },
         "version",
       )
     ).version;

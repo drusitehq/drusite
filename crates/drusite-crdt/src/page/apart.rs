@@ -33,7 +33,7 @@ use loro::cursor::Side;
 use loro::{ID, VersionVector};
 use serde::{Deserialize, Serialize};
 
-use super::clash::{Place, Written, joined};
+use super::clash::{Place, Started, Written, joined};
 use super::{Page, Patch, marks_of, utf16_len};
 use crate::{MARKER, Result};
 
@@ -218,16 +218,15 @@ impl Page {
         self.labelled(COPY.to_owned(), f)
     }
 
-    /// Does `f`, with what it writes marked as `by`'s.
+    /// Does `f`, with what it writes marked as `by`'s. Where that isn't known it's marked as no
+    /// writer's, so that it doesn't pass for this device's own.
     pub(super) fn moving<T>(
         &mut self,
         by: Option<Written>,
         f: impl FnOnce(&mut Self) -> Result<T>,
     ) -> Result<T> {
-        match by {
-            Some(w) => self.labelled(format!("{MOVED}{}:{}", w.peer, w.at), f),
-            None => f(self),
-        }
+        let Written { peer, at } = by.unwrap_or(Written { peer: 0, at: 0 });
+        self.labelled(format!("{MOVED}{peer}:{at}"), f)
     }
 
     pub(super) fn labelled<T>(
@@ -262,6 +261,12 @@ impl Page {
         Some(letters)
     }
 
+    /// The operation that started a block.
+    pub(super) fn marker_id(&self, block: BlockId) -> Option<ID> {
+        let at = self.inner.layout.marker_pos(block)?;
+        self.inner.body().get_cursor(at, Side::Middle)?.id
+    }
+
     /// The writer of `x`: what it wrote last in the line without having heard of `y`.
     fn writer(&self, known: &mut Known, line: &[Letter], x: ID, y: ID) -> Writer {
         let mut last: Vec<ID> = vec![x];
@@ -286,11 +291,7 @@ impl Page {
         let inner = &self.inner;
         let mut at = Some(block);
         while let Some(b) = at {
-            let marker = inner
-                .layout
-                .marker_pos(b)
-                .and_then(|p| inner.body().get_cursor(p, Side::Middle))
-                .and_then(|c| c.id);
+            let marker = self.marker_id(b);
             if marker.is_some_and(|m| self.had(known, who, m)) {
                 return b;
             }
@@ -592,8 +593,16 @@ impl Page {
             let like = was.block(block)?;
             let (new, p) = self.split(b, at, like.kind)?;
             self.set_look(new, like.style)?;
-            // A line that was tidied away as having no answer (`drop_bare`): this is one.
-            if let Some(line) = was.started_for(block) {
+            // A line that was tidied away as having no answer (`drop_bare`): this is one. It gets the
+            // beginning it had, and no other, whatever the record says.
+            let began = |s: &Started| {
+                letters
+                    .iter()
+                    .map(|l| l.ch)
+                    .take(s.start.chars().count())
+                    .eq(s.start.chars())
+            };
+            if let Some(line) = was.started_for(block).filter(began) {
                 self.copying(|page| page.write(new, 0, &[Span::plain(line.start.clone())]))?;
                 let who = [line.by, self.last_writer(new)];
                 let place = Place::Blocks { a: line.a, b: new };

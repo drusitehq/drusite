@@ -76,6 +76,12 @@ test("what an agent does through the server shows while Agents is open", async (
   await page.clock.runFor(16_000);
   await expect(changes).toContainText("Created “Release notes”");
   await expect(changes).toContainText("Build bot");
+
+  // One that can't be undone says why beside it, not on the page behind Settings.
+  await changes.getByRole("button", { name: "Undo" }).click();
+  const why = changes.getByRole("alert");
+  await expect(why).toHaveText("No such agent call.");
+  await expect(why).toBeInViewport();
 });
 
 test("what agents changed is a page at a time, newest first, searched and filtered (DRU-23)", async ({ page }) => {

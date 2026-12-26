@@ -56,11 +56,12 @@ impl Hub {
         let _ = self.compact_tx.try_send(doc);
     }
 
-    /// Starts the listener and the compactor.
-    pub fn spawn_workers(state: &AppState) -> [tokio::task::JoinHandle<()>; 2] {
+    /// Starts the listener, the compactor, and what looks for files in documents from before.
+    pub fn spawn_workers(state: &AppState) -> [tokio::task::JoinHandle<()>; 3] {
         [
             spawn_listener(state.clone()),
             spawn_compactor(state.clone()),
+            crate::files::spawn_looker(state.clone()),
         ]
     }
 

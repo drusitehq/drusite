@@ -70,6 +70,7 @@ export interface ServerAgent {
   kind: "token" | "oauth";
   access: { write: boolean; journal: boolean; delete: boolean; publish: boolean; workspaces: string[] | null };
   encryptedWorkspaces: string[];
+  unsigned?: boolean;
   tokenHint: string;
   createdAt: number;
   lastUsedAt: number | null;
@@ -233,7 +234,7 @@ export class MemoryServer {
     if (id && verb === "rotate" && method === "POST") {
       const old = find();
       if (old.kind !== "token" || old.expired) fail("invalid", "not found");
-      const t: ServerAgent = { ...old, id: String(b.id), tokenHint: String(b.tokenHint ?? ""), lastUsedAt: null };
+      const t: ServerAgent = { ...old, id: String(b.id), tokenHint: String(b.tokenHint ?? ""), lastUsedAt: null, unsigned: false };
       this.agentTokens.splice(this.agentTokens.indexOf(old), 1, t);
       this.tokenHashes.delete(old.id);
       this.tokenHashes.set(t.id, String(b.tokenHash));
@@ -430,7 +431,7 @@ export class MemoryServer {
         s.inviteLink = (b.role as string | null) ?? null;
         s.inviteLinkDomains = (b.domains as string) ?? "";
         return { link: s.inviteLink ? `https://notes.example.test/join/${id()}` : null };
-      case "GET encryption":
+      case "GET encryption?checks=files":
         return { encryption: "standard", converting: null, documents: 0, documentsLeft: 0, treesLeft: 0, filesLeft: 0, withoutKeys: [], agents: [] };
       case "DELETE ":
         if (!owner) fail("account", "only the workspace's owners can do that");

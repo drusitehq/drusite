@@ -25,7 +25,8 @@ use loro::{ID, LoroMap, LoroValue, VersionVector};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use super::apart::{COPY, MOVED, cut};
+use super::apart::{COPY, Letter, cut};
+use super::wrote::{Said, moved_from};
 use super::{Page, Patch, utf16_len};
 use crate::{Error, Result};
 
@@ -35,9 +36,10 @@ const CLASHES: &str = "clashes";
 const CHOICE: &str = "choice:";
 
 /// The message of the change that takes back a choice.
-const BACK: &str = "back";
+pub(super) const BACK: &str = "back";
 
-/// Who wrote an answer (a Loro peer), and when, in Unix seconds.
+/// Who wrote an answer (a Loro peer), and when, in Unix seconds. In a page's records it's only
+/// what someone wrote there: see `page/wrote`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Written {
     pub peer: u64,
@@ -91,6 +93,10 @@ struct Choice {
     /// The answer was written again with this choice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     copy: Option<Copied>,
+    /// `peer` wrote this itself, as the page's changes show. Anyone can write that another chose,
+    /// so without it nothing is deleted or written again for it.
+    #[serde(skip)]
+    theirs: bool,
 }
 
 /// An answer that was written again: the operations that did it.
@@ -163,7 +169,11 @@ pub struct Answer {
     pub kind: BlockKind,
     /// The line as it reads with this answer.
     pub text: String,
+    /// Who wrote it, where the page's changes show that.
     pub by: Option<Written>,
+    /// Who it's said to be by. For an answer brought in from another entry of the day, that one's
+    /// changes can show it.
+    pub said: Said,
 }
 
 /// The most records, and the most choices, read of one page. Finding clashes stops at far fewer;
@@ -172,6 +182,8 @@ pub struct Answer {
 const MOST_ENTRIES: usize = 5000;
 /// The most text looked through for answers that share a block, in bytes.
 const MOST_TEXT: usize = 64 << 20;
+/// The most choices looked at for how the chosen line read.
+const MOST_ASKED: usize = 4;
 /// The most other lines of a question looked at for an answer.
 const MOST_LINES: usize = 100;
 
@@ -199,6 +211,30 @@ fn together<T, K: Hash + Eq>(items: Vec<T>, keys: impl Fn(&T) -> Vec<K>) -> Vec<
         groups.entry(root(&mut parents, i)).or_default().push(item);
     }
     groups.into_values().collect()
+}
+
+/// A question, as it's worked out: also its records' keys, and where each answer is.
+struct Open {
+    question: Question,
+    keys: Vec<String>,
+    spots: Vec<Spot>,
+}
+
+/// Where an answer is in a block, in UTF-16 code units, and who the records say wrote it.
+struct Spot {
+    block: BlockId,
+    from: usize,
+    to: usize,
+    noted: Vec<Written>,
+}
+
+/// One of two answers that share a block: how the line reads with it, also where it may have had a
+/// space more, and where it is.
+struct Side {
+    readings: Vec<String>,
+    block: BlockId,
+    from: usize,
+    to: usize,
 }
 
 /// The two in one block, or at a long line's end.
@@ -234,7 +270,15 @@ impl Page {
     /// The choices that were made, those for the same question together, and the one that counts
     /// first.
     fn choices(&self) -> Vec<Vec<Choice>> {
-        let mut all: Vec<Choice> = self.entries(true).into_values().collect();
+        let map = self.clash_map();
+        let mut all: Vec<Choice> = self
+            .entries::<Choice>(true)
+            .into_iter()
+            .map(|(key, choice)| Choice {
+                theirs: map.get_last_editor(&key) == Some(choice.peer),
+                ..choice
+            })
+            .collect();
         all.sort_by_key(|c| std::cmp::Reverse((c.turn, c.peer)));
         // One device may have known of an answer more than the other.
         together(all, |c| c.records.clone())
@@ -390,7 +434,8 @@ impl Page {
                 let Some((bare, by)) = &r.bare else {
                     continue;
                 };
-                if !lines.contains(b) || self.block(*b)?.text() != *bare {
+                if !lines.contains(b) || self.block(*b)?.text() != *bare || !self.only_repeated(*b)
+                {
                     continue;
                 }
                 let others = lines.iter().copied().filter(|l| l != b);
@@ -401,6 +446,17 @@ impl Page {
             }
         }
         Ok(out)
+    }
+
+    /// Whether all there is in a line was only repeated there when two answers were parted, so that
+    /// nothing anyone wrote goes with it.
+    fn only_repeated(&self, line: BlockId) -> bool {
+        self.letters(line).is_some_and(|letters| {
+            letters.iter().all(|l| {
+                let change = self.inner.doc.get_change(l.id);
+                change.is_some_and(|c| c.message.as_deref() == Some(COPY))
+            })
+        })
     }
 
     /// What each typed in a line, and when, without what was only repeated there when two answers
@@ -416,52 +472,51 @@ impl Page {
         out
     }
 
-    /// Who wrote the last letter of a block, and when: whoever typed it, wherever it was moved or
-    /// copied to since.
+    /// Who wrote in a block last, and when, as the page says: whoever typed it, wherever it was
+    /// moved or copied to since. It says where to look for who did (`page/wrote`), and isn't to be
+    /// shown as it is.
     pub fn last_writer(&self, block: BlockId) -> Option<Written> {
-        self.last_writer_or(block, || self.wrote_before(block))
+        let letters = self.letters(block).unwrap_or_default();
+        self.said_in(&letters).or_else(|| {
+            let mut noted = self.records().into_values().flat_map(|r| r.wrote);
+            noted.find_map(|(b, w)| (b == block).then_some(w))
+        })
     }
 
-    /// The same, with `before` for a line that was written again by taking back a choice.
-    fn last_writer_or(
-        &self,
-        block: BlockId,
-        before: impl Fn() -> Option<Written>,
-    ) -> Option<Written> {
-        let letters = self.letters(block)?;
-        letters
-            .iter()
-            .rev()
-            .filter(|l| !l.ch.is_whitespace())
-            .find_map(|l| {
-                let change = self.inner.doc.get_change(l.id)?;
-                match change.message.as_deref() {
-                    Some(COPY) => None,
-                    Some(BACK) => Some(before().unwrap_or(self.written(l.id))),
-                    _ => Some(self.written(l.id)),
-                }
-            })
-    }
-
-    fn wrote_before(&self, block: BlockId) -> Option<Written> {
-        self.records()
-            .into_values()
-            .flat_map(|r| r.wrote)
-            .find_map(|(b, w)| (b == block).then_some(w))
+    /// Who the change that wrote the latest of these letters says wrote them. `None` where it put
+    /// back what had been there, or only repeated what everyone had.
+    fn said_in(&self, letters: &[Letter]) -> Option<Written> {
+        let doc = &self.inner.doc;
+        let mut change: Option<loro::ChangeMeta> = None;
+        let mut latest: Option<(u32, Option<Written>)> = None;
+        for l in letters.iter().filter(|l| !l.ch.is_whitespace()) {
+            let of = |c: &loro::ChangeMeta| {
+                let at = usize::try_from(l.id.counter - c.id.counter);
+                (c.id.peer == l.id.peer && at.is_ok_and(|at| at < c.len))
+                    .then(|| u32::try_from(l.id.counter - c.id.counter).unwrap_or(0))
+            };
+            if change.as_ref().and_then(of).is_none() {
+                change = doc.get_change(l.id);
+            }
+            let Some((c, at)) = change.as_ref().and_then(|c| Some((c, of(c)?))) else {
+                continue;
+            };
+            let message = c.message.as_deref();
+            let lamport = c.lamport + at;
+            if message == Some(COPY) || latest.is_some_and(|(than, _)| than >= lamport) {
+                continue;
+            }
+            let put_back = message.is_some_and(|m| m == BACK || m.starts_with("restore:"));
+            latest = Some((lamport, (!put_back).then(|| self.written(l.id))));
+        }
+        latest?.1
     }
 
     pub(super) fn written(&self, id: ID) -> Written {
         let change = self.inner.doc.get_change(id);
         let moved = change
             .as_ref()
-            .and_then(|c| c.message.as_deref()?.strip_prefix(MOVED))
-            .and_then(|by| {
-                let (peer, at) = by.split_once(':')?;
-                Some(Written {
-                    peer: peer.parse().ok()?,
-                    at: at.parse().ok()?,
-                })
-            });
+            .and_then(|c| moved_from(c.message.as_deref()));
         moved.unwrap_or(Written {
             peer: id.peer,
             at: change.map_or(0, |c| c.timestamp),
@@ -470,7 +525,42 @@ impl Page {
 
     /// The lines with more than one answer nobody has looked at yet, in the page's order.
     pub fn questions(&self) -> Result<Vec<Question>> {
-        Ok(self.open_questions()?.into_iter().map(|(q, _)| q).collect())
+        let mut writers = self.writers();
+        let mut questions = Vec::new();
+        for open in self.open_questions()? {
+            let mut q = open.question;
+            for (a, spot) in q.answers.iter_mut().zip(&open.spots) {
+                if !writers.may_read(self.block_len(spot.block)) {
+                    continue;
+                }
+                a.said.by = self.said_at(spot);
+                if let Some((by, reading)) = writers.find(&a.said) {
+                    a.by = Some(by);
+                    a.text.clone_from(&a.said.readings[reading]);
+                }
+            }
+            questions.push(q);
+        }
+        Ok(questions)
+    }
+
+    /// How long a block's text is, in letters.
+    fn block_len(&self, block: BlockId) -> usize {
+        let text = self.inner.layout.text_range(block);
+        text.map_or(0, |(start, end)| end - start)
+    }
+
+    /// Who the page says wrote an answer: the changes its letters are from first, then the records.
+    fn said_at(&self, spot: &Spot) -> Vec<Written> {
+        let mut letters = self.letters(spot.block).unwrap_or_default();
+        letters.retain(|l| (spot.from..spot.to).contains(&l.at));
+        let mut by: Vec<Written> = Vec::new();
+        for w in self.said_in(&letters).into_iter().chain(spot.noted.clone()) {
+            if !by.contains(&w) {
+                by.push(w);
+            }
+        }
+        by
     }
 
     /// The questions somebody has chosen an answer for: which, by the question's ID.
@@ -487,8 +577,8 @@ impl Page {
         out
     }
 
-    /// The questions, each with its records' keys.
-    fn open_questions(&self) -> Result<Vec<(Question, Vec<String>)>> {
+    /// The questions. Who wrote the answers isn't looked up yet.
+    fn open_questions(&self) -> Result<Vec<Open>> {
         let mut out = Vec::new();
         let mut pairs: Vec<(String, [BlockId; 2], [Option<Written>; 2])> = Vec::new();
         let chosen = self.chosen();
@@ -507,34 +597,46 @@ impl Page {
                     let (Place::Within { block, .. }
                     | Place::End { block, .. }
                     | Place::Blocks { a: block, .. }) = place;
-                    let text = self.inner.layout.text_range(*block);
-                    looked_through += text.map_or(0, |(start, end)| end - start);
+                    looked_through += self.block_len(*block);
                     if looked_through > MOST_TEXT {
                         continue;
                     }
-                    let Some((block, texts)) = self.both_ways(place)? else {
+                    let Some((block, sides)) = self.both_ways(place)? else {
                         continue;
                     };
-                    let [first, second] = texts;
-                    if first.trim() == second.trim() {
+                    let [first, second] = &sides;
+                    if first.readings[0].trim() == second.readings[0].trim() {
                         continue;
                     }
                     let kind = self.block(block)?.kind;
-                    let answer = |id: &str, text: String, by| Answer {
-                        id: id.to_owned(),
-                        kind: kind.clone(),
-                        text,
-                        by,
-                    };
-                    let q = Question {
-                        id: key.clone(),
-                        block,
-                        answers: vec![
-                            answer(FIRST, first, r.by[0]),
-                            answer(SECOND, second, r.by[1]),
-                        ],
-                    };
-                    out.push((q, vec![key]));
+                    let lines =
+                        matches!(place, Place::Within { between, .. } if between.contains('\n'));
+                    let mut answers = Vec::new();
+                    let mut spots = Vec::new();
+                    for ((id, side), by) in [FIRST, SECOND].into_iter().zip(sides).zip(r.by) {
+                        answers.push(Answer {
+                            id: id.to_owned(),
+                            kind: kind.clone(),
+                            text: side.readings[0].clone(),
+                            by: None,
+                            said: Said::of(side.readings, !lines),
+                        });
+                        spots.push(Spot {
+                            block: side.block,
+                            from: side.from,
+                            to: side.to,
+                            noted: by.into_iter().collect(),
+                        });
+                    }
+                    out.push(Open {
+                        question: Question {
+                            id: key.clone(),
+                            block,
+                            answers,
+                        },
+                        keys: vec![key],
+                        spots,
+                    });
                 }
             }
         }
@@ -557,40 +659,54 @@ impl Page {
             }
             there.sort_by_key(|(at, ..)| *at);
             let mut texts = BTreeSet::new();
-            let answers: Vec<Answer> = there
-                .into_iter()
-                .filter(|(_, b, _)| texts.insert(b.text().trim().to_owned()))
-                // Who wrote what's there now: when it was parted, another's could have been there too.
-                .map(|(_, b, by)| Answer {
-                    id: b.id.to_string(),
-                    text: b.text(),
-                    by: self
-                        .last_writer_or(b.id, || wrote_before.get(&b.id).copied())
-                        .or(by),
-                    kind: b.kind,
-                })
-                .collect();
-            let Some(block) = answers.first().and_then(|a| a.id.parse().ok()) else {
+            there.retain(|(_, b, _)| texts.insert(b.text().trim().to_owned()));
+            let [(_, first, _), _, ..] = there.as_slice() else {
                 continue;
             };
-            if answers.len() < 2 {
-                continue;
+            let block = first.id;
+            let mut answers = Vec::new();
+            let mut spots = Vec::new();
+            for (_, b, by) in there {
+                let text = b.text();
+                answers.push(Answer {
+                    id: b.id.to_string(),
+                    by: None,
+                    said: Said::of(vec![text.clone()], true),
+                    text,
+                    kind: b.kind,
+                });
+                spots.push(Spot {
+                    block: b.id,
+                    from: 0,
+                    to: usize::MAX,
+                    // Who wrote what's there now comes first: when it was parted, another's could
+                    // have been there too.
+                    noted: wrote_before
+                        .get(&b.id)
+                        .copied()
+                        .into_iter()
+                        .chain(by)
+                        .collect(),
+                });
             }
             keys.sort_unstable();
-            let q = Question {
-                id: keys[0].clone(),
-                block,
-                answers,
-            };
-            out.push((q, keys));
+            out.push(Open {
+                question: Question {
+                    id: keys[0].clone(),
+                    block,
+                    answers,
+                },
+                keys,
+                spots,
+            });
         }
-        out.sort_by_key(|(q, _)| (self.position(q.block), q.id.clone()));
+        out.sort_by_key(|o| (self.position(o.question.block), o.question.id.clone()));
         Ok(out)
     }
 
     /// The line with the one answer and with the other, for two that are in one block or share its
     /// beginning. `None` once the text isn't there as it was.
-    fn both_ways(&self, place: &Place) -> Result<Option<(BlockId, [String; 2])>> {
+    fn both_ways(&self, place: &Place) -> Result<Option<(BlockId, [Side; 2])>> {
         Ok(match place {
             Place::Blocks { .. } => None,
             Place::Within {
@@ -602,15 +718,29 @@ impl Page {
                 let Some((text, start)) = self.find_in(*block, &format!("{a}{between}{b}"))? else {
                     return Ok(None);
                 };
-                if between.contains('\n') {
-                    return Ok(Some((*block, [a.clone(), b.clone()])));
-                }
                 let (before, rest) = text.split_at(start);
                 let after = &rest[a.len() + between.len() + b.len()..];
-                Some((
-                    *block,
-                    [format!("{before}{a}{after}"), format!("{before}{b}{after}")],
-                ))
+                let side = |answer: &str, from: usize| {
+                    let readings = if between.contains('\n') {
+                        vec![answer.to_owned()]
+                    } else {
+                        // The space between the two may have been part of the one or the other.
+                        vec![
+                            format!("{before}{answer}{after}"),
+                            format!("{before}{answer} {after}"),
+                            format!("{before} {answer}{after}"),
+                        ]
+                    };
+                    Side {
+                        readings,
+                        block: *block,
+                        from,
+                        to: from + utf16_len(answer),
+                    }
+                };
+                let from = utf16_len(before);
+                let second = from + utf16_len(a) + utf16_len(between);
+                Some((*block, [side(a, from), side(b, second)]))
             }
             Place::End { block, a, b } => {
                 let Some((text, start)) = self.find_in(*block, a)? else {
@@ -619,8 +749,21 @@ impl Page {
                 if self.position(*b).is_none() {
                     return Ok(None);
                 }
+                let before = &text[..start];
                 let other = self.block(*b)?.text();
-                Some((*block, [text.clone(), format!("{}{other}", &text[..start])]))
+                let first = Side {
+                    readings: vec![text.clone()],
+                    block: *block,
+                    from: utf16_len(before),
+                    to: usize::MAX,
+                };
+                let second = Side {
+                    readings: vec![format!("{before}{other}"), format!("{before} {other}")],
+                    block: *b,
+                    from: 0,
+                    to: usize::MAX,
+                };
+                Some((*block, [first, second]))
             }
         })
     }
@@ -639,10 +782,14 @@ impl Page {
     /// all, as lines of the page like any other. Also gives the version just before, which is what
     /// [`Self::unsettle`] goes back to.
     pub fn settle(&mut self, question: &str, keep: Option<&str>) -> Result<(Patch, VersionVector)> {
-        let (q, keys) = self
+        let Open {
+            question: q,
+            keys,
+            spots,
+        } = self
             .open_questions()?
             .into_iter()
-            .find(|(q, _)| q.id == question)
+            .find(|o| o.question.id == question)
             .ok_or_else(|| Error::Invalid("that's settled already".into()))?;
         if keep.is_some_and(|keep| !q.answers.iter().any(|a| a.id == keep)) {
             return Err(Error::Invalid("that isn't one of the answers".into()));
@@ -658,7 +805,8 @@ impl Page {
         let wrote: Vec<(BlockId, Written)> = q
             .answers
             .iter()
-            .filter_map(|a| Some((a.id.parse().ok()?, a.by?)))
+            .zip(&spots)
+            .filter_map(|(a, spot)| Some((a.id.parse().ok()?, *self.said_at(spot).first()?)))
             .collect();
         if let Some(record) = records.get_mut(&keys[0])
             && record.wrote != wrote
@@ -673,7 +821,12 @@ impl Page {
             answer: Some(keep.to_owned()),
             peer: self.peer(),
             n: self.next_op(),
-            turn: 1 + earlier.iter().map(|c| c.turn).max().unwrap_or(0),
+            turn: earlier
+                .iter()
+                .map(|c| c.turn)
+                .max()
+                .unwrap_or(0)
+                .saturating_add(1),
             seen: earlier
                 .iter()
                 .filter(|c| c.answer.is_none())
@@ -685,6 +838,7 @@ impl Page {
             },
             letter: None,
             copy: None,
+            theirs: true,
             records: keys,
         };
         let mut patch = Patch::default();
@@ -730,9 +884,10 @@ impl Page {
                     Some((text, start)) => {
                         let at = utf16_len(&text[..start]);
                         let spans = self.block(*b)?.spans;
+                        let by = self.last_writer(*b);
                         self.delete_text(*block, at, utf16_len(a))?;
                         let from = self.next_op();
-                        self.write(*block, at, &spans)?;
+                        self.moving(by, |page| page.write(*block, at, &spans))?;
                         choice.letter = self.letter_at(*block, at);
                         choice.copy = Some(self.copy_since(*block, false, from));
                         let mut p = self.delete_block(*b)?;
@@ -799,11 +954,12 @@ impl Page {
                 answer: None,
                 peer: self.peer(),
                 n: self.next_op(),
-                turn: group[0].turn + 1,
+                turn: group[0].turn.saturating_add(1),
                 seen: Vec::new(),
                 line: None,
                 letter: None,
                 copy: None,
+                theirs: true,
             })?;
         }
         Ok(patch)
@@ -825,7 +981,7 @@ impl Page {
             let there = |b: &BlockId| *b != copy.block && self.position(*b).is_some();
             let written = c.answer.as_ref().and_then(|a| a.parse().ok());
             if written.is_some_and(|b| there(&b)) {
-                patch = joined(patch, self.take_out_copy(copy)?);
+                patch = joined(patch, self.take_out_copy(c)?);
                 continue;
             }
             let other = records.iter().find_map(|k| match known.get(k)?.place {
@@ -898,7 +1054,7 @@ impl Page {
             for c in &group {
                 let Some(copy) = &c.copy else { continue };
                 if holder != Some(c) && !(copy.whole && copy.block.to_string() == answer) {
-                    patch = joined(patch, self.take_out_copy(copy)?);
+                    patch = joined(patch, self.take_out_copy(c)?);
                 }
             }
             let differ = |c: &Choice| c.answer.as_ref().is_some_and(|a| *a != answer);
@@ -906,43 +1062,53 @@ impl Page {
             if !group.iter().any(differ) || !group.iter().any(news) {
                 continue;
             }
+            // Only a device that chose here itself puts anything right, and only in what it chose
+            // between: the rest of the records can have been written by anyone, about any line.
+            let Some(mine) = group.iter().find(|c| c.theirs && mine(c.peer)).cloned() else {
+                continue;
+            };
+            let Some(asked) = self.before(ID::new(mine.peer, mine.n)) else {
+                continue;
+            };
+            let lines = asked.lines_of(&mine);
             // Another's answer is still there if taking a choice back had written it again.
             for (line, _) in group.iter().filter_map(|c| c.line.as_ref()) {
                 if line.id.to_string() != answer
+                    && lines.contains(&line.id)
                     && self.position(line.id).is_some()
                     && self.block(line.id)?.text() == line.text()
                 {
                     patch = joined(patch, self.delete_block(line.id)?);
                 }
             }
-            if holder.is_some() || !group.iter().any(|c| mine(c.peer)) {
+            if holder.is_some() {
                 continue;
             }
             if was.is_none() {
                 was = Some(self.fork_at(before)?);
             }
             let Some(was) = &was else { continue };
-            let records = all_records(&group);
             let had = was.holder(&group, &answer);
             // This device knew that it counts, and the line has been deleted since.
-            if had.is_none() && counts(&was.choices_for(&records)) == Some(&answer) {
+            if had.is_none() && counts(&was.choices_for(&all_records(&group))) == Some(&answer) {
                 continue;
             }
+            let had = had.filter(|c| c.theirs);
             let n = self.next_op();
-            let done = if group[0].line.is_some() {
-                self.line_again(was, &group, had)?
+            let done = if mine.line.is_some() {
+                self.line_again(was, &group, &answer, &lines, had)?
             } else {
-                self.text_again(was, &group, had)?
+                self.text_again(was, &asked, &group, &answer, &mine, had)?
             };
             let Some((copy, letter, p)) = done else {
                 continue;
             };
             patch = joined(patch, p);
             self.write_choice(&Choice {
-                records,
+                records: mine.records,
                 peer: self.peer(),
                 n,
-                turn: group[0].turn + 1,
+                turn: group[0].turn.saturating_add(1),
                 letter,
                 copy: Some(copy),
                 ..group[0].clone()
@@ -951,32 +1117,54 @@ impl Page {
         Ok(patch)
     }
 
+    /// The lines a choice was between, on a page as its device had it.
+    fn lines_of(&self, c: &Choice) -> BTreeSet<BlockId> {
+        let records = self.records();
+        let of_it = c.records.iter().filter_map(|k| records.get(k));
+        of_it
+            .flat_map(|r| match r.place {
+                Place::Blocks { a, b } => vec![a, b],
+                _ => Vec::new(),
+            })
+            .collect()
+    }
+
+    /// The answer's line as someone who chose it had it: from the page's history, as what a choice
+    /// says it read like is only what someone wrote.
+    fn line_chosen(&self, group: &[Choice], answer: &str) -> Option<(Block, Option<Written>)> {
+        let chose = group
+            .iter()
+            .filter(|c| c.theirs && c.answer.as_deref() == Some(answer));
+        chose.take(MOST_ASKED).find_map(|c| {
+            // What was written again was there once it had been; the rest, before the choice.
+            let next = c.copy.as_ref().map_or(c.n, |copy| copy.to);
+            let page = self.before(ID::new(c.peer, next))?;
+            let block = page.block(held(c)?).ok()?;
+            let by = page.last_writer(block.id);
+            Some((block, by))
+        })
+    }
+
     /// Puts back the block that was chosen (as `had` had it, if any), where it was, or where one of
-    /// the other answers was.
+    /// `lines`, which it was chosen from, was.
     #[allow(clippy::type_complexity)]
     fn line_again(
         &mut self,
         was: &Self,
         group: &[Choice],
+        answer: &str,
+        lines: &BTreeSet<BlockId>,
         had: Option<&Choice>,
     ) -> Result<Option<(Copied, Option<(u64, i32)>, Patch)>> {
-        let Some((line, by)) = &group[0].line else {
+        let known = had.and_then(held).and_then(|b| {
+            let block = was.block(b).ok()?;
+            Some((block, was.last_writer(b)))
+        });
+        let Some((like, by)) = known.or_else(|| self.line_chosen(group, answer)) else {
             return Ok(None);
         };
-        let like = match had.and_then(held) {
-            Some(block) => was.block(block)?,
-            None => line.clone(),
-        };
-        let known = self.records();
-        let of_records = all_records(group).into_iter().filter_map(|k| known.get(&k));
-        let mut spots = had
-            .into_iter()
-            .chain(group)
-            .filter_map(held)
-            .chain(of_records.flat_map(|r| match r.place {
-                Place::Blocks { a, b } => vec![a, b],
-                _ => Vec::new(),
-            }));
+        let chosen = had.into_iter().chain(group).filter_map(held);
+        let mut spots = chosen.chain(lines.iter().copied());
         let order = was.order();
         let spot = spots.find_map(|b| was.position(b)).unwrap_or(order.len());
         let there = |b: &&BlockId| self.position(**b).is_some();
@@ -990,7 +1178,7 @@ impl Page {
         };
         let from = self.next_op();
         let (new, patch) = self.insert_block_after(above, like.kind)?;
-        self.moving(*by, |page| page.write(new, 0, &like.spans))?;
+        self.moving(by, |page| page.write(new, 0, &like.spans))?;
         if like.indent > 0 {
             self.set_indent(new, like.indent)?;
         }
@@ -998,26 +1186,29 @@ impl Page {
         Ok(Some((self.copy_since(new, true, from), None, patch)))
     }
 
-    /// Puts back the text that was chosen, in a block that stays one.
+    /// Puts back the text that was chosen, in a block that stays one. `asked` is the page as this
+    /// device had it when it chose, `mine`.
     #[allow(clippy::type_complexity)]
     fn text_again(
         &mut self,
         was: &Self,
+        asked: &Self,
         group: &[Choice],
+        answer: &str,
+        mine: &Choice,
         had: Option<&Choice>,
     ) -> Result<Option<(Copied, Option<(u64, i32)>, Patch)>> {
-        let Some((block, [a, b])) = self.place_of(&group[0]) else {
+        let Some((block, [a, b])) = asked.place_of(mine) else {
             return Ok(None);
         };
-        let first = group[0].answer.as_deref() == Some(FIRST);
-        let (kept, by) = if first { a } else { b };
+        let (kept, by) = if answer == FIRST { a } else { b };
         let (Some(now), Some(then)) = (self.letters(block), was.letters(block)) else {
             return Ok(None);
         };
         if self.position(block).is_none() || kept.is_empty() {
             return Ok(None);
         }
-        let spots = had.into_iter().chain(group);
+        let spots = had.into_iter().chain(group.iter().filter(|c| c.theirs));
         let at = spots
             .filter_map(|c| was.find_letter(block, c.letter))
             .next();
@@ -1028,9 +1219,15 @@ impl Page {
             .filter(|l| at.is_none_or(|at| l.at < at))
             .find_map(|l| now.iter().find(|n| n.id == l.id))
             .map_or(0, super::apart::Letter::end);
-        let spans = match at.filter(|_| had.is_some()) {
+        let formatted = match at.filter(|_| had.is_some()) {
             Some(at) => cut(&was.block(block)?.spans, at, at + utf16_len(&kept)),
-            None => vec![Span::plain(kept)],
+            None => Vec::new(),
+        };
+        let reads: String = formatted.iter().map(|s| s.text.as_str()).collect();
+        let spans = if reads == kept {
+            formatted
+        } else {
+            vec![Span::plain(kept)]
         };
         let from = self.next_op();
         self.moving(by, |page| page.write(block, place, &spans))?;
@@ -1044,9 +1241,13 @@ impl Page {
 
     /// Takes out an answer that was written again, unless someone who had it wrote in its line. What
     /// was only typed at the same place, before anyone knew of the copy, stays without it.
-    fn take_out_copy(&mut self, copy: &Copied) -> Result<Patch> {
+    fn take_out_copy(&mut self, c: &Choice) -> Result<Patch> {
         let mut patch = Patch::default();
-        if self.position(copy.block).is_none() {
+        let Some(copy) = &c.copy else {
+            return Ok(patch);
+        };
+        // A device says so of what it wrote itself, and of nothing else.
+        if self.position(copy.block).is_none() || !c.theirs || copy.peer != c.peer {
             return Ok(patch);
         }
         let Some(letters) = self.letters(copy.block) else {
@@ -1056,7 +1257,11 @@ impl Page {
             let mut others = letters.iter().map(|l| l.id).filter(|&id| !copy.has(id));
             let made = ID::new(copy.peer, copy.from);
             if others.clone().next().is_none() {
-                return self.delete_block(copy.block);
+                let marker = self.marker_id(copy.block);
+                if marker.is_some_and(|id| copy.has(id)) {
+                    return self.delete_block(copy.block);
+                }
+                return Ok(patch);
             }
             if others.any(|id| self.knew(id, made)) {
                 return Ok(patch);

@@ -50,12 +50,13 @@ mod workspace;
 
 pub use error::{Error, Result};
 pub use page::{
-    Answer, ChatSummary, JoinOutcome, Page, Pair, Parted, Patch, Question, Row, ShapePatch,
-    Written, rows,
+    Answer, ChatSummary, JoinOutcome, Page, Pair, Parted, Past, Patch, Question, Row, Said,
+    ShapePatch, Writers, Written, rows,
 };
 pub use workspace::own::{OwnProperty, own_key, own_value_key};
 pub use workspace::{
-    Entry, NamedVersion, PageNode, RowData, SettingValue, ShareMirror, TrashedPage, Workspace,
+    Entry, NamedVersion, PageNode, PastEntry, RowData, SettingValue, ShareMirror, TrashedPage,
+    Workspace,
 };
 
 /// The character that starts every block in a page's `body` text. From Unicode's private use

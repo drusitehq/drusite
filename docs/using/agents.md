@@ -102,9 +102,12 @@ slower; there's no index to keep).
 
 - The token reads what everyone in the workspace can, not your private pages.
 - Its edits are signed like a device's, and listed in What agents changed, where any member's
-  device can undo them. A device undoes only what it can tell was changed by that call; for anything
-  else it says so, and version history can restore the page.
-- When the workspace's key changes, your devices give the token the new one. Revoking it takes its
+  device can undo them. What a call changed is encrypted too, so your server can't make a device undo
+  anything else. Calls from before Drusite 0.14.1 can't be undone this way; version history can restore
+  the page.
+- When the workspace's key changes, your devices give the token the new one, for the workspaces you
+  picked and no other. A token made before Drusite 0.14.1 doesn't get it: Settings → Agents says so, and
+  **Rotate** gives you one that does. Revoking it takes its
   keys away at once, and the workspace gets a new key.
 - Rotating it makes new keys for the new token (as making one does), takes the old token's away,
   and gives the workspace a new key, so the old token can't read anything written after.

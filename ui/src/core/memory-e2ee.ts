@@ -24,7 +24,7 @@ export class MemoryE2ee {
   private readonly device = "00000000-0000-7000-8000-000000000002";
 
   local(): { status: E2eeStatus; safetyCode: string | null } {
-    if (!this.held && this.own && ["waiting", "answered", "revealed"].includes(this.own.state)) return { status: { state: "waiting" }, safetyCode: null };
+    if (!this.held && this.own && ["waiting", "answered", "revealed", "approved"].includes(this.own.state)) return { status: { state: "waiting" }, safetyCode: null };
     return this.held
       ? { status: { state: "ready", version: this.server?.version ?? 1 }, safetyCode: "12345 67890 12345 67890 12345 67890" }
       : { status: { state: "unknown" }, safetyCode: null };
@@ -38,6 +38,12 @@ export class MemoryE2ee {
 
   sync(): { status: E2eeStatus; safetyCode: string | null } {
     if (!this.server) return { status: { state: this.held ? "mismatch" : "notSetUp" }, safetyCode: null };
+    if (!this.held && this.own?.state === "approved") {
+      if (!this.confirmed) return { status: { state: "waiting" }, safetyCode: null };
+      this.held = !this.unsigned;
+      this.own = null;
+      if (this.unsigned) return { status: { state: "unproven" }, safetyCode: null };
+    }
     if (!this.held) return { status: { state: "needsDevice" }, safetyCode: null };
     return this.local();
   }
@@ -49,6 +55,7 @@ export class MemoryE2ee {
 
   forget(): void {
     this.held = false;
+    this.confirmed = false;
   }
 
   isWord(word: string): boolean {
@@ -128,10 +135,25 @@ export class MemoryE2ee {
 
   /** This device's own request, when it asks another for the keys. */
   own: Approval | null = null;
+  /** The person said the codes match. */
+  confirmed = false;
+  /** For tests: the approving device is too old to sign whose keys they are. */
+  unsigned = false;
+
+  confirmCode(code: string): void {
+    if (code !== "305118") fail("invalid", "that isn't the code this device shows");
+    this.confirmed = true;
+  }
+
+  /** For tests: the other device approves this one. */
+  approveOwn(): void {
+    if (this.own) this.own.state = "approved";
+  }
 
   /** This device asks for the keys (the body for `POST …/approvals`). */
   requestBody(): { body: string } {
     if (this.held) fail("invalid", "this device already has your keys");
+    this.confirmed = false;
     return { body: JSON.stringify({ signingPublic: "AA", encryptionPublic: "AA", commitment: "AA" }) };
   }
 
@@ -141,7 +163,7 @@ export class MemoryE2ee {
   }
 
   revealBody(): { code: string; body: string } {
-    if (this.own) this.own.state = "revealed";
+    if (this.own?.state === "answered") this.own.state = "revealed";
     return { code: "305118", body: JSON.stringify({ nonce: "CC" }) };
   }
 

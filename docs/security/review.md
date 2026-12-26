@@ -7,7 +7,7 @@ What to look at, in order, and the questions already known. The design is
 
 1. **`crates/drusite-e2ee`** (formats, no I/O): every layout, label and length check; that every
    ciphertext's associated data binds it to where it belongs; the epoch chain; the approval
-   code's commitment; the earlier versions' keys sealed by the root key; the proof that encryption
+   code's commitment and the statement that ends an approval; an agent token's scope; the earlier versions' keys sealed by the root key; the proof that encryption
    was turned off (`proof.rs`); padding. About 2,600 lines, with golden vectors
    (`vectors/v1.txt`), property tests and fuzz targets.
 2. **The devices' use of it** in `crates/drusite-core/src/e2ee.rs`: trust on first use and key
@@ -37,9 +37,9 @@ What to look at, in order, and the questions already known. The design is
   compare codes?
 - **First use of a container's key.** A device that has none takes the first the server gives it
   (§8). Should whoever makes or rotates a key sign it? That needs a new wrap format.
-- **What a new device learns of its account** (§8) isn't tied to the code compared, and an agent
-  token's certificate doesn't name its workspaces. Both need a new signed statement, and a way for
-  older apps to go without it.
+- **A device opened with the recovery key** learns its account's public keys from the server alone
+  (§8). A proof made with the recovery key when it's made would close that, for keys made from then on.
+  Is it worth telling apart from the old ones?
 - **Starting over** (`reset`) makes keys not signed by the old ones, by design. Members must
   accept the change before sharing. Check nothing shares with an unaccepted key.
 - **The browser** runs code the server serves. That's stated as out of scope; is the warning

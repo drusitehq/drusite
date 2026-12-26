@@ -589,14 +589,15 @@ editors (viewers don't see it, because it shows text that was deleted).
 - **The list**: each version is a run of changes by one person, grouped by 10 minutes unless you
   pick another window (every change, 1 minute, 1 hour, 1 day). Each row says when, who, and how:
   "Sam · MacBook, iPhone", "via Markdown folder", "Research agent for Sam", "Imported from Notion".
+  The newest come first, and **Show more** lists earlier ones.
 - **The selected version** is shown as the page looked then, with its changes marked: new text
   highlighted, deleted text struck through, moved and changed blocks marked in the margin. ⌥↑ and
   ⌥↓ (Alt) step between changes. **Compare with current** compares it with the page as it is now.
 - **Restore this version** makes the page what it was then, as one new change by you. Nothing is
   removed from history, so you can restore the restore. It doesn't touch subpages, where the page
   sits, or whether it's published.
-- **Name this version** (up to 80 characters) bookmarks one; **Only named versions** shows just
-  those. Naming isn't an edit to the page.
+- **Name this version** (up to 80 characters) bookmarks one; **Only named** shows just
+  those, however old. Naming isn't an edit to the page.
 
 History is kept for the life of the page, on the server and on every device that has it, so it
 works offline. When a page is deleted forever from the trash, its history goes with it. History

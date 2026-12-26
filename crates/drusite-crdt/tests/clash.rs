@@ -599,7 +599,12 @@ fn two_entries_are_lined_up() {
     let q = one.questions().unwrap();
     assert_eq!(q.len(), 1);
     assert_eq!(answers(&q[0]), ["Slept: 6.5", "Slept: 7"]);
-    assert_eq!(q[0].answers[1].by.unwrap().peer, two.peer());
+    assert_eq!(q[0].answers[0].by.unwrap().peer, one.peer());
+    // Who wrote the other's is in the other's changes, not in this one's.
+    let theirs = &q[0].answers[1];
+    assert_eq!(theirs.by, None);
+    assert_eq!(two.writers().who(&theirs.said).unwrap().peer, two.peer());
+    assert_eq!(page(&[(P, "Slept: 6.5")]).writers().who(&theirs.said), None);
 }
 
 /// One device sent its answer and was closed. The other alone sees both, and puts it right, whoever
@@ -714,7 +719,10 @@ fn three_devices_in_any_order() {
             assert_eq!(answers(q), slept);
             // Each by one who wrote just that.
             for a in &q.answers {
-                let by = a.by.unwrap().peer;
+                let Some(by) = a.by else {
+                    panic!("nobody wrote {a:?}: {did:#?}");
+                };
+                let by = by.peer;
                 let i = wrote.iter().position(|w| *w == by).expect("who wrote it");
                 let said = ["7", second, third][i];
                 assert_eq!(a.text, format!("Slept: {said}"), "{did:#?}");
