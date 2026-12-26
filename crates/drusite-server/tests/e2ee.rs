@@ -2968,6 +2968,31 @@ async fn a_standard_workspace_is_encrypted_and_back_again() {
         )
         .await;
     assert_eq!((status, v["error"].as_str()), (400, Some("update_app")));
+    // Nor does anything else that isn't what an app sends: it's refused whole, and changes nothing.
+    for body in [
+        json!({}),
+        json!({ "to": "plain" }),
+        json!({ "to": "standard", "proof": "not base64!" }),
+        json!({ "to": "standard", "proof": [1, 2, 3] }),
+        json!({ "to": "encrypted", "checksFiles": "yes" }),
+        json!({ "to": "encrypted", "checksFiles": true, "keys": [{ "epoch": 1 }] }),
+    ] {
+        let (status, v) = mac
+            .api(
+                "POST",
+                &format!("api/v1/workspaces/{ws}/encryption"),
+                Some(body.clone()),
+            )
+            .await;
+        assert_eq!(status, 422, "{body}: {v}");
+    }
+    let kept: (String, Option<String>) =
+        sqlx::query_as("SELECT encryption, converting FROM workspaces WHERE id = $1")
+            .bind(ws.as_uuid())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(kept, ("encrypted".to_owned(), None));
     turn_off(&mac, ws).await;
     convert_until_done(&mac, ws).await;
     let encryption: String = sqlx::query_scalar("SELECT encryption FROM workspaces WHERE id = $1")
