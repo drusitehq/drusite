@@ -157,9 +157,12 @@ async fn record_peers(
     for peer in peers {
         let bits = i64::from_ne_bytes(peer.to_ne_bytes());
         let owner: Option<Option<Uuid>> = sqlx::query_scalar(
-            "WITH ins AS (
+            "WITH others AS (
+                 SELECT 1 FROM document_peers
+                 WHERE doc_id = $1 AND peer = $3 AND user_id IS DISTINCT FROM $4),
+             ins AS (
                  INSERT INTO document_peers (doc_id, workspace_id, peer, user_id, grant_id, kind)
-                 VALUES ($1, $2, $3, $4, $5, $6)
+                 SELECT $1, $2, $3, $4, $5, $6 WHERE NOT EXISTS (SELECT 1 FROM others)
                  ON CONFLICT (doc_id, peer) DO UPDATE SET last_seen = now()
                      WHERE document_peers.user_id IS NOT DISTINCT FROM excluded.user_id
                  RETURNING user_id)
@@ -176,9 +179,8 @@ async fn record_peers(
         .bind(writer.kind)
         .fetch_optional(&mut *conn)
         .await?;
-        if let Some(Some(owner)) = owner
-            && owner != *user.as_uuid()
-        {
+        // (Nobody's: whoever it was has deleted their account.)
+        if owner.is_some_and(|owner| owner != Some(*user.as_uuid())) {
             return Err(bad("the entry claims another person's changes"));
         }
     }
@@ -210,7 +212,8 @@ pub async fn append(
     let (head, snapshot_seq, encrypted, compacting, bad_compactor) =
         row.ok_or(DocError::NotFound)?;
     if !encrypted {
-        return Err(bad("this document isn't encrypted"));
+        // Encryption was turned off since the device subscribed: it subscribes again.
+        return Err(DocError::Standard);
     }
     let entry = check(conn, user, writer.grant, doc, workspace, kind, bytes).await?;
     record_peers(conn, user, writer, doc, workspace, &entry.header.peers).await?;

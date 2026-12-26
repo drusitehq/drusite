@@ -295,14 +295,17 @@ async fn status(
     }))
 }
 
-#[derive(Debug)]
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Start {
     to: To,
     /// Turning it on: the workspace's first key, wrapped to the owner who starts it.
-    keys: Vec<drusite_proto::ContainerKey>,
+    #[serde(default)]
+    keys: Vec<WireKey>,
     /// Turning it off: what shows the other devices that someone with the key did.
     proof: Option<B64>,
     /// Turning it on: the app seals a file only where it's really from.
+    #[serde(default)]
     checks_files: bool,
 }
 
@@ -319,26 +322,8 @@ async fn start(
     State(state): State<AppState>,
     auth: Authenticated,
     Path(ws): Path<Uuid>,
-    Json(body): Json<serde_json::Value>,
+    Json(body): Json<Start>,
 ) -> Result<Json<serde_json::Value>, AuthError> {
-    let keys: Vec<WireKey> = serde_json::from_value(body["keys"].clone()).unwrap_or_default();
-    let body = Start {
-        to: serde_json::from_value(body["to"].clone())
-            .map_err(|_| AuthError::bad("bad_request", "to is encrypted or standard"))?,
-        keys: keys
-            .into_iter()
-            .map(|k| drusite_proto::ContainerKey {
-                container: k.container.0,
-                epoch: k.epoch,
-                account_version: k.account_version,
-                wrapped: k.wrapped.0,
-                chain: Vec::new(),
-                user: Vec::new(),
-            })
-            .collect(),
-        proof: serde_json::from_value(body["proof"].clone()).unwrap_or_default(),
-        checks_files: body["checksFiles"] == true,
-    };
     if !state.config().e2ee.enabled {
         return Err(AuthError::Forbidden(
             "e2ee_off",
@@ -383,7 +368,19 @@ async fn start(
         .ok_or(AuthError::NotFound)?;
     match (body.to, encrypted, converting.as_deref()) {
         (To::Encrypted, false, None) => {
-            sealed::create_keys(&mut tx, auth.user, Some(auth.grant.0), ws, &body.keys)
+            let keys: Vec<_> = body
+                .keys
+                .into_iter()
+                .map(|k| drusite_proto::ContainerKey {
+                    container: k.container.0,
+                    epoch: k.epoch,
+                    account_version: k.account_version,
+                    wrapped: k.wrapped.0,
+                    chain: Vec::new(),
+                    user: Vec::new(),
+                })
+                .collect();
+            sealed::create_keys(&mut tx, auth.user, Some(auth.grant.0), ws, &keys)
                 .await
                 .map_err(doc)?;
             sqlx::query(

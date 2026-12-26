@@ -671,6 +671,45 @@ async fn an_update_to_what_made_a_document_is_refused() {
     .unwrap();
 }
 
+/// Changes made to look like someone else's are refused, and the device is told so. (It was told that
+/// something went wrong on the server, and sent them again for ever.)
+#[tokio::test(flavor = "multi_thread")]
+async fn changes_as_someone_else_are_refused_as_such() {
+    use common::people::Person;
+    use drusite_server::sync::store::DocError;
+    let Some(server) = common::serve(&password_server()).await else {
+        return;
+    };
+    let ada = Person::new(&server, "ada@example.com").await;
+    let bob = Person::new(&server, "bob@example.com").await;
+    let ws = ada.workspace().await;
+    bob.join(&server, ws, "editor").await;
+    let page = ada.page(ws, "Plans", &[]).await;
+    let mut hers = None;
+    ada.edit(ws, page, |p| {
+        let block = p.order()[0];
+        p.insert_text(block, 0, "friday").unwrap();
+        hers = Some((p.export_snapshot().unwrap(), p.peer()));
+    })
+    .await;
+    let (snapshot, peer) = hers.unwrap();
+    let raw = loro::LoroDoc::from_snapshot(&snapshot).unwrap();
+    raw.set_peer_id(peer).unwrap();
+    let before = raw.oplog_vv();
+    raw.get_map("anything").insert("by", "ada").unwrap();
+    raw.commit();
+    let forged = raw.export(loro::ExportMode::updates(&before)).unwrap();
+    let refused = bob.try_push(*page.as_uuid(), ws, &forged).await;
+    assert!(matches!(refused, Err(DocError::Invalid(_))), "{refused:?}");
+    // Hers are taken from her, and Bob's own from him.
+    ada.try_push(*page.as_uuid(), ws, &forged).await.unwrap();
+    bob.edit(ws, page, |p| {
+        let block = p.order()[0];
+        p.insert_text(block, 0, "on ").unwrap();
+    })
+    .await;
+}
+
 /// History: the server records who wrote each change as it arrives, keeps that past
 /// compaction, and tells the account's other devices, so their history names the person and the
 /// device.

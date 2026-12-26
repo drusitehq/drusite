@@ -207,6 +207,9 @@ pub struct Store {
     /// The workspace the store is working in: new documents belong to it, and the lists of
     /// pages and the Markdown folder are its. See [`Self::set_current`].
     current: Option<String>,
+    /// Files to send again, asked since their last upload began, as `(workspace, file)`: the end of
+    /// that upload doesn't count for them.
+    ask_again: std::collections::HashSet<(String, String)>,
 }
 
 impl Store {
@@ -243,6 +246,7 @@ impl Store {
         let mut store = Self {
             conn,
             current: None,
+            ask_again: std::collections::HashSet::new(),
         };
         store.migrate()?;
         Ok(store)
@@ -1782,15 +1786,26 @@ impl Store {
     /// Sends a file of the open workspace up again (as it's now kept: converted to or from
     /// sealed; or the server lost it).
     pub fn set_blob_pending(&mut self, id: &str) -> Result<()> {
+        let ws = self.current.clone().unwrap_or_default();
         self.conn.execute(
             "UPDATE blob_places SET uploaded = 0 WHERE workspace = ?1 AND blob = ?2",
-            params![self.current.as_deref().unwrap_or_default(), id],
+            params![ws, id],
         )?;
+        self.ask_again.insert((ws, id.to_owned()));
         Ok(())
     }
 
-    /// The server has this file of workspace `ws`.
+    /// An upload of this file of workspace `ws` begins, with the file as it's now kept.
+    pub fn blob_uploading(&mut self, ws: &str, id: &str) {
+        self.ask_again.remove(&(ws.to_owned(), id.to_owned()));
+    }
+
+    /// The server has this file of workspace `ws`, as it was kept when the upload began. If it's to
+    /// go up again since ([`Self::set_blob_pending`]), it still is.
     pub fn blob_uploaded(&mut self, ws: &str, id: &str) -> Result<()> {
+        if self.ask_again.contains(&(ws.to_owned(), id.to_owned())) {
+            return Ok(());
+        }
         self.conn.execute(
             "UPDATE blob_places SET uploaded = 1 WHERE workspace = ?1 AND blob = ?2",
             params![ws, id],

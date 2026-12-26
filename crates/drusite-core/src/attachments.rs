@@ -394,6 +394,7 @@ impl Core {
             return Ok(None);
         };
         let ws = *self.workspace.id().as_uuid();
+        self.store.blob_uploading(&ws.to_string(), blob);
         if !crate::e2ee::is_encrypted(&self.store, &ws)? || self.decrypting() {
             return Ok(Some(bytes));
         }
@@ -407,12 +408,14 @@ impl Core {
     /// A file's sealed form: kept, or found in the blocks of the pages here (another device sealed
     /// it), and kept from then on.
     fn file_ref(&mut self, blob: &str) -> Result<Option<drusite_model::SealedFile>, ApiError> {
-        if let Some(r) = crate::e2ee::file_ref(&self.store, blob)? {
-            return Ok(Some(r));
-        }
+        // A standard workspace has none. One may still be kept from when it was encrypted, or from
+        // another workspace with the same file.
         let ws = *self.workspace.id().as_uuid();
         if !crate::e2ee::is_encrypted(&self.store, &ws)? {
             return Ok(None);
+        }
+        if let Some(r) = crate::e2ee::file_ref(&self.store, blob)? {
+            return Ok(Some(r));
         }
         // An uploaded icon or cover carries its key in the page's entry.
         let mut found = entry_files(&self.workspace)
@@ -622,6 +625,7 @@ impl Core {
             .parse()
             .map_err(|_| ApiError::new(ErrorCode::Invalid, "not a workspace ID"))?;
         if !crate::e2ee::is_encrypted(&self.store, id.as_uuid())? {
+            self.store.blob_uploading(ws, blob);
             return Ok(self.store.blob(blob)?.map(|b| (blob.to_owned(), b)));
         }
         let mut there = self.elsewhere(id)?;
@@ -841,15 +845,20 @@ mod tests {
             core.attachments_to_upload().unwrap(),
             std::slice::from_ref(&blob)
         );
+        assert!(core.attachment_for_upload(&blob).unwrap().is_some());
         core.attachment_uploaded(&blob).unwrap();
         assert!(core.attachments_to_upload().unwrap().is_empty());
-        // Added again, it goes up again: that's how the server knows this person has it.
+        // Added again, it goes up again: that's how the server knows this person has it. The end of
+        // an upload from before that doesn't count.
         core.attach("beach.jpg", "", b"jpeg bytes").unwrap();
+        core.attachment_uploaded(&blob).unwrap();
         assert_eq!(
             core.attachments_to_upload().unwrap(),
             std::slice::from_ref(&blob)
         );
+        assert!(core.attachment_for_upload(&blob).unwrap().is_some());
         core.attachment_uploaded(&blob).unwrap();
+        assert!(core.attachments_to_upload().unwrap().is_empty());
 
         // One that isn't here is wanted, and arrives only if it's the right file.
         let other = blake3::hash(b"other").to_hex().to_string();

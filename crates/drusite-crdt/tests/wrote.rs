@@ -507,5 +507,7 @@ fn names_are_looked_up_in_bounded_time() {
     });
     let start = std::time::Instant::now();
     assert!(!p.questions().unwrap().is_empty());
-    assert!(start.elapsed().as_secs() < 30, "{:?}", start.elapsed());
+    // Half a second in a release build. A test build takes many times that, on a busy machine half a
+    // minute and more: this is for what would never end.
+    assert!(start.elapsed().as_secs() < 150, "{:?}", start.elapsed());
 }
