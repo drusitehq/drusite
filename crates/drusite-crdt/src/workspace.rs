@@ -204,6 +204,30 @@ struct Tree {
 /// workspace or another tree), when the person can see that page.
 const UNDER: &str = "under";
 
+/// See [`Workspace::past_entry`].
+#[derive(Debug)]
+pub struct PastEntry {
+    ws: Workspace,
+    page: PageId,
+}
+
+impl PastEntry {
+    /// The page's entry as it was at `version`; `None` if there was none.
+    pub fn at(&mut self, version: &VersionVector) -> Result<Option<Entry>> {
+        let doc = &self.ws.doc;
+        if !doc.oplog_vv().includes_vv(version) {
+            return Err(Error::Invalid(
+                "that version isn't in this page's history".into(),
+            ));
+        }
+        self.ws
+            .guard
+            .run(|| Ok(doc.checkout(&doc.vv_to_frontiers(version))?))?;
+        self.ws.reindex();
+        self.ws.entry(self.page)
+    }
+}
+
 impl Workspace {
     /// Creates a new, empty workspace. Like a page, a workspace is created once.
     pub fn create() -> Result<Self> {
@@ -713,6 +737,28 @@ impl Workspace {
             let meta = self.tree_for(id)?.get_meta(self.node(id)?)?;
             Ok(read_json(&meta, ICON))
         })
+    }
+
+    /// Which writer last set a page's icon.
+    pub fn icon_writer(&self, id: PageId) -> Option<u64> {
+        self.entry_writer(id, ICON)
+    }
+
+    /// Which writer last set a page's cover.
+    pub fn cover_writer(&self, id: PageId) -> Option<u64> {
+        self.entry_writer(id, COVER)
+    }
+
+    fn entry_writer(&self, id: PageId, key: &str) -> Option<u64> {
+        let tree = self.tree_for(id).ok()?;
+        tree.get_meta(self.node(id).ok()?)
+            .ok()?
+            .get_last_editor(key)
+    }
+
+    /// Which writer last saved the library's icon `id`.
+    pub fn library_icon_writer(&self, id: &str) -> Option<u64> {
+        self.icons_map().get_last_editor(id)
     }
 
     /// Sets a page's icon, or takes it away (`None`). Last writer wins.
@@ -1324,34 +1370,26 @@ impl Workspace {
             .run(|| Ok(crate::history::changes(self.doc_at(slot))))
     }
 
-    /// Page `id`'s entry as it was at `version` of the document that lists it.
-    pub fn entry_at(&self, id: PageId, version: &VersionVector) -> Result<Option<Entry>> {
+    /// A copy of the document that lists page `id`, to read the page's entry in at any of its
+    /// versions, one after another.
+    pub fn past_entry(&self, id: PageId) -> Result<PastEntry> {
         let slot = self.slot(id)?;
-        let doc = self.doc_at(slot);
         let guard = Guard::default();
-        let forked = guard.run(|| {
-            if !doc.oplog_vv().includes_vv(version) {
-                return Err(Error::Invalid(
-                    "that version isn't in this page's history".into(),
-                ));
-            }
-            let f = doc.fork_at(&doc.vv_to_frontiers(version))?;
-            f.set_peer_id(u64::MAX - (LoroDoc::new().peer_id() >> 16))?;
-            Ok(f)
-        })?;
-        let mut ws = Self {
-            guard,
-            doc: forked,
-            id: self.id,
-            nodes: HashMap::new(),
-            slots: HashMap::new(),
-            trees: Vec::new(),
-            twins: Vec::new(),
-            stand_ins: Vec::new(),
-            renamed: HashSet::new(),
-        };
-        ws.reindex();
-        ws.entry(id)
+        let doc = guard.run(|| Ok(self.doc_at(slot).fork()))?;
+        Ok(PastEntry {
+            page: id,
+            ws: Self {
+                guard,
+                doc,
+                id: self.id,
+                nodes: HashMap::new(),
+                slots: HashMap::new(),
+                trees: Vec::new(),
+                twins: Vec::new(),
+                stand_ins: Vec::new(),
+                renamed: HashSet::new(),
+            },
+        })
     }
 
     // ---- Restricted trees ----

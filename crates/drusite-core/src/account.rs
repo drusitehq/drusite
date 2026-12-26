@@ -666,12 +666,8 @@ impl Supervisor {
                 {
                     let mut core = lock(&self.inner.core).map_err(|e| e.to_string())?;
                     core.still_open(ws).map_err(|e| e.message)?;
-                    core.undo_sealed_agent_call(
-                        id,
-                        item["sealedSummary"].as_str(),
-                        &item["effects"].to_string(),
-                    )
-                    .map_err(|e| e.message)?;
+                    core.undo_sealed_agent_call(id, item["sealedEffects"].as_str())
+                        .map_err(|e| e.message)?;
                 }
                 let _: serde_json::Value = self
                     .call(

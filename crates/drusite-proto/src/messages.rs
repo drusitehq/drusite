@@ -254,6 +254,10 @@ pub struct DeviceCertificate {
     pub account_version: u32,
     #[prost(bytes = "vec", tag = "4")]
     pub certificate: Vec<u8>,
+    /// An agent token's: which workspaces it was made for, signed by its person's account key
+    /// (`drusite_e2ee::token::Scope`). Empty for a device's, and for a token made before 0.14.1.
+    #[prost(bytes = "vec", tag = "5")]
+    pub scope: Vec<u8>,
 }
 
 /// An encrypted document's log was folded into a snapshot: its header and sealed version

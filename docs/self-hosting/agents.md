@@ -97,7 +97,9 @@ keeping an index.
   so other members' devices check them like any device's. They're listed in What agents changed,
   sealed, and undone from a member's device.
 - **Key changes**: when the workspace's key is replaced, the device that replaces it gives the new
-  key to every live token. Revoking a token, or its running out, deletes its keys at once and
+  key to every live token its person signed for that workspace. One made by an app before 0.14.1 isn't
+  signed so: it works until the key is next replaced, and Settings → Agents tells its person to rotate
+  it. Revoking a token, or its running out, deletes its keys at once and
   replaces the workspace's key without it.
 - **Rotating** does all that making a token does, for the new secret: the app derives new key
   pairs from it, certifies them with the person's account key, and wraps each workspace's current

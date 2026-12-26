@@ -11,15 +11,20 @@
 //! restricted trees are converted by their own devices. When every document is done, the server
 //! drops what it no longer needs.
 //!
-//! - `GET /api/v1/workspaces/{ws}/encryption`: where it's up to.
+//! - `GET /api/v1/workspaces/{ws}/encryption?checks=files`: where it's up to. An app that doesn't say
+//!   it checks files (from before 0.14.1) isn't told while encryption is being turned on: it would
+//!   write a file's key wherever someone named the file, and others convert its part.
 //! - `POST /api/v1/workspaces/{ws}/encryption` `{to, keys, proof}`: an owner starts it. Turning
 //!   it off takes a proof, which the other devices check before they go along (`e2ee_turned_off`).
+//! - `POST /api/v1/workspaces/{ws}/encryption/files` `{docs: [{doc, files}]}`: before a device seals
+//!   documents, which of the files they name are really there, so that it writes their keys nowhere
+//!   else ([`crate::files`]).
 //! - `POST /api/v1/workspaces/{ws}/encryption/documents` `{docs, proofs}`: a device's converted
 //!   documents.
 
 use axum::Json;
 use axum::Router;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::routing::{get, post};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -34,6 +39,7 @@ use crate::app::AppState;
 use crate::auth::{AuthError, Authenticated};
 use crate::e2ee::B64;
 use crate::policy::Role;
+use crate::storage::BlobId;
 use crate::sync::sealed;
 use crate::sync::store::{DocError, Writer};
 
@@ -47,6 +53,7 @@ pub fn routes() -> Router<AppState> {
             "/api/v1/workspaces/{ws}/encryption/documents",
             post(documents),
         )
+        .route("/api/v1/workspaces/{ws}/encryption/files", post(files))
 }
 
 fn internal(e: impl std::fmt::Display) -> AuthError {
@@ -116,6 +123,8 @@ struct Status {
     proof: Option<String>,
     /// This server passes such proofs on.
     passes_proofs: bool,
+    /// This server says which files are really in a document (`…/encryption/files`).
+    checks_files: bool,
 }
 
 /// Keeps the proofs a device made that encryption of `ws` was turned off, each for the workspace or
@@ -173,10 +182,19 @@ pub(crate) async fn proofs_of(
         .await
 }
 
+/// What the app asking where converting is up to can do.
+#[derive(Debug, Deserialize)]
+struct Asker {
+    checks: Option<String>,
+}
+
+const UPDATE_TO_ENCRYPT: &str = "Update Drusite on this device to turn on end-to-end encryption";
+
 async fn status(
     State(state): State<AppState>,
     auth: Authenticated,
     Path(ws): Path<Uuid>,
+    Query(asker): Query<Asker>,
 ) -> Result<Json<Status>, AuthError> {
     let (role, _) = crate::access::standing(&state, auth.user, ws).await?;
     if role.is_none() {
@@ -187,6 +205,9 @@ async fn status(
         .await
         .map_err(internal)?
         .ok_or(AuthError::NotFound)?;
+    if converting.as_deref() == Some("encrypting") && asker.checks.as_deref() != Some("files") {
+        return Err(AuthError::bad("update_app", UPDATE_TO_ENCRYPT));
+    }
     let target = converting.as_deref() != Some("decrypting") && encrypted;
     let converting_now = converting.is_some();
     let counts: (i64, i64, i64) = sqlx::query_as(
@@ -250,6 +271,7 @@ async fn status(
     Ok(Json(Status {
         proof: proof.map(|p| URL_SAFE_NO_PAD.encode(p)),
         passes_proofs: true,
+        checks_files: true,
         encryption: if encrypted { "encrypted" } else { "standard" },
         converting,
         documents: counts.0,
@@ -280,6 +302,8 @@ struct Start {
     keys: Vec<drusite_proto::ContainerKey>,
     /// Turning it off: what shows the other devices that someone with the key did.
     proof: Option<B64>,
+    /// Turning it on: the app seals a file only where it's really from.
+    checks_files: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -313,6 +337,7 @@ async fn start(
             })
             .collect(),
         proof: serde_json::from_value(body["proof"].clone()).unwrap_or_default(),
+        checks_files: body["checksFiles"] == true,
     };
     if !state.config().e2ee.enabled {
         return Err(AuthError::Forbidden(
@@ -334,6 +359,9 @@ async fn start(
         ));
     }
     let proof = match (body.to, &body.proof) {
+        (To::Encrypted, _) if !body.checks_files => {
+            return Err(AuthError::bad("update_app", UPDATE_TO_ENCRYPT));
+        }
         (To::Encrypted, _) => &[][..],
         (To::Standard, Some(p)) => std::slice::from_ref(p),
         // An app from before 0.14: the other devices would stay as they are, and stop syncing.
@@ -521,6 +549,65 @@ async fn may_rewrite(
     }
 }
 
+/// Files of a document.
+#[derive(Debug, Serialize, Deserialize)]
+struct FilesOf {
+    doc: Uuid,
+    files: Vec<String>,
+    /// In an answer: those the server can't say yet.
+    #[serde(default, skip_deserializing)]
+    later: Vec<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct Files {
+    docs: Vec<FilesOf>,
+}
+
+/// The most files asked about at once.
+const MAX_FILES: usize = 5000;
+
+async fn files(
+    State(state): State<AppState>,
+    auth: Authenticated,
+    Path(ws): Path<Uuid>,
+    Json(asked): Json<Files>,
+) -> Result<Json<Files>, AuthError> {
+    crate::access::standing(&state, auth.user, ws).await?;
+    let pairs: Vec<(Uuid, BlobId)> = asked
+        .docs
+        .iter()
+        .flat_map(|d| {
+            d.files
+                .iter()
+                .filter_map(|f| Some((d.doc, BlobId::parse(f)?)))
+        })
+        .take(MAX_FILES + 1)
+        .collect();
+    if pairs.len() > MAX_FILES || asked.docs.len() > MAX_FILES {
+        return Err(AuthError::bad("too_many", "at most 5000 files at once"));
+    }
+    let placed = crate::files::placed(&state, ws, auth.user, &pairs)
+        .await
+        .map_err(internal)?;
+    let docs = asked
+        .docs
+        .into_iter()
+        .map(|d| {
+            let (files, rest): (Vec<_>, Vec<_>) = d
+                .files
+                .into_iter()
+                .partition(|f| placed.there.contains(&(d.doc, f.clone())));
+            FilesOf {
+                doc: d.doc,
+                files,
+                later: if placed.later { rest } else { Vec::new() },
+            }
+        })
+        .collect();
+    Ok(Json(Files { docs }))
+}
+
 async fn documents(
     State(state): State<AppState>,
     auth: Authenticated,
@@ -537,6 +624,12 @@ async fn documents(
         return Err(AuthError::bad("too_many", "at most 100 documents at once"));
     }
     let (role, _) = crate::access::standing(&state, auth.user, ws).await?;
+    // Which files are on them is found while they can still be read: until the workspace is done,
+    // the files kept the standard way are still given out.
+    let docs: Vec<Uuid> = batch.docs.iter().map(|c| c.doc).collect();
+    crate::files::look_if_due(&state, ws, &docs)
+        .await
+        .map_err(internal)?;
     let mut tx = state.db().as_system().await.map_err(internal)?;
     let (_, converting) = state_of(&mut tx, ws)
         .await
@@ -756,7 +849,7 @@ async fn switch(
     }
     sqlx::query(
         "UPDATE documents SET encrypted = $2, snapshot_seq = $3, known_version = '',
-             updated_at = now() WHERE id = $1",
+             files_due = NULL, files_before = NULL, updated_at = now() WHERE id = $1",
     )
     .bind(doc)
     .bind(encrypted)
@@ -787,6 +880,19 @@ async fn finish(
     .map_err(internal)?;
     if left > 0 {
         return Ok(false);
+    }
+    if encrypting {
+        // The server isn't to know any more which pages show the same file.
+        for q in [
+            "DELETE FROM file_places WHERE workspace_id = $1",
+            "DELETE FROM file_holders WHERE workspace_id = $1",
+        ] {
+            sqlx::query(q)
+                .bind(ws)
+                .execute(&mut *conn)
+                .await
+                .map_err(internal)?;
+        }
     }
     let old: Vec<String> = sqlx::query_scalar(
         "DELETE FROM attachments WHERE workspace_id = $1 AND (key_version > 0) = $2

@@ -118,6 +118,9 @@ fn a_canvas_version_marks_its_shapes() {
         .handle(Command::PageHistory {
             page: id,
             window: 0,
+            before: None,
+            limit: None,
+            only_named: false,
         })
         .unwrap()
     else {
@@ -137,6 +140,9 @@ fn a_canvas_version_marks_its_shapes() {
         .handle(Command::PageHistory {
             page: id,
             window: 0,
+            before: None,
+            limit: None,
+            only_named: false,
         })
         .unwrap()
     else {
@@ -148,6 +154,7 @@ fn a_canvas_version_marks_its_shapes() {
             page: id,
             version: now,
             compare: Some(before),
+            window: None,
         })
         .unwrap()
     else {

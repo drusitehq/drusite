@@ -78,6 +78,10 @@ One binary with its modules inside:
   access changes, the server closes their connections, and their devices connect again. A device
   lists the private and shared pages it can reach once the server has welcomed it (and again once
   it has joined a workspace), so a change that comes while it's reconnecting is never missed.
+- **Files** (`attachments`, `files`): uploads, and who may have a file of a standard workspace. As
+  each change to a document comes, the server records which files it names (`file_places`) and
+  whether its writer had them, and gives a file out only through such a place in a document the
+  asker can read. Documents from before it kept this are looked through once, in the background.
 - **Keys** (`keys`, `crypto`): each standard workspace has its own key, wrapped by the master key;
   everything stored is sealed with it.
 - **Policy** (`policy`): who may do what is a Cedar policy, checked on every request, and repeated
@@ -85,7 +89,8 @@ One binary with its modules inside:
 - **Search** (`search`): a background indexer writing words (`tsvector`) and vectors (pgvector)
   for standard workspaces.
 - **Ask, AI and meetings** (`ask`, `ai`, `meetings`): retrieval, prompts and streaming answers;
-  the model catalog; meeting jobs that resume after a restart.
+  the model catalog; meeting jobs that resume after a restart, a few at once on each server and one
+  for each person, with those on people's own providers in a line of their own.
 - **Publish** (`publish`): server-rendered HTML for published pages, optionally on a listener of
   its own.
 - **MCP** (`mcp`): the agents' endpoint, with OAuth consent and an activity log for undo.

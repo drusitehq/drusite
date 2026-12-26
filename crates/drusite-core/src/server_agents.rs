@@ -4,8 +4,9 @@
 //!
 //! In a standard workspace the server lists each call with its summary and undoes it itself. In
 //! an end-to-end encrypted workspace (docs/security/e2ee.md §6.9) it can do neither outside the
-//! agent's own request: each summary is sealed with the workspace's key and opened here, and a
-//! call is undone here, as an edit of this device's that syncs sealed like any other. Every
+//! agent's own request: each summary, and what the call changed, is sealed with the workspace's key
+//! and opened here, and a call is undone here, as an edit of this device's that syncs sealed like
+//! any other. Every
 //! build of the app has this (the browser's and the phones' too), so it doesn't lean on the
 //! desktop's MCP crate: the undo is the same few steps as `drusite_mcp::undo`.
 
@@ -25,7 +26,7 @@ fn bad(message: impl Into<String>) -> ApiError {
     ApiError::new(ErrorCode::Invalid, message.into())
 }
 
-/// One recorded effect of a call, as the server lists it (`drusite_mcp::Effect`'s JSON).
+/// One recorded effect of a call (`drusite_mcp::Effect`'s JSON).
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", tag = "type")]
 enum Effect {
@@ -127,12 +128,14 @@ impl Core {
     /// The summary of call `id` in the open encrypted workspace, if it was sealed with that
     /// workspace's key for that call.
     fn open_summary(&self, id: &uuid::Uuid, sealed: &str) -> Option<String> {
+        crate::e2ee::open_agent_summary(&self.store, id, &self.sealed_here(sealed)?)
+    }
+
+    /// The bytes of something sealed about an agent's call, if it's with the open workspace's key.
+    fn sealed_here(&self, sealed: &str) -> Option<Vec<u8>> {
         let sealed = URL_SAFE_NO_PAD.decode(sealed.trim_end_matches('=')).ok()?;
         let (container, _) = drusite_e2ee::token::summary_key_of(&sealed).ok()?;
-        if container != *self.workspace.id().as_uuid().as_bytes() {
-            return None;
-        }
-        crate::e2ee::open_agent_summary(&self.store, id, &sealed)
+        (container == *self.workspace.id().as_uuid().as_bytes()).then_some(sealed)
     }
 
     /// The writers of `doc` that were this device.
@@ -194,30 +197,35 @@ impl Core {
         })
     }
 
+    /// What call `id` changed in the open encrypted workspace, if it was sealed with that
+    /// workspace's key for that call.
+    fn open_effects(&self, id: &uuid::Uuid, sealed: &str) -> Option<Vec<Effect>> {
+        let sealed = self.sealed_here(sealed)?;
+        serde_json::from_str(&crate::e2ee::open_agent_effects(&self.store, id, &sealed)?).ok()
+    }
+
     /// Undoes an agent's call through the server in an encrypted workspace, here: the server
     /// can't open the workspace outside the agent's own request. Whatever changed since stays.
-    /// `effects` is the call's, as the server lists them. The server isn't trusted with what to
-    /// undo: the call must have a summary sealed with the workspace's key, and everything the
-    /// effects name must have been made at that call's time, and not here.
+    /// The server isn't trusted with what to undo: that was sealed with the workspace's key while
+    /// the agent's request ran (`sealed_effects`), and is only taken for that call. A server that
+    /// kept the key from such a request still gains nothing much: what's named must have been made
+    /// at that call's time, and not here.
     pub fn undo_sealed_agent_call(
         &mut self,
         id: &str,
-        sealed_summary: Option<&str>,
-        effects: &str,
+        sealed_effects: Option<&str>,
     ) -> Result<(), ApiError> {
         let refused = || {
             bad(
-                "This device can't confirm that the agent made these changes, so it won't undo \
-                 them. Restore the page from its version history instead.",
+                "This device can't confirm what the agent changed, so it won't undo it. Restore \
+                 the page from its version history instead.",
             )
         };
-        let at = id
-            .parse::<uuid::Uuid>()
-            .ok()
-            .filter(|id| sealed_summary.is_some_and(|s| self.open_summary(id, s).is_some()))
-            .and_then(|id| made_at(&id))
+        let id = id.parse::<uuid::Uuid>().map_err(|_| refused())?;
+        let effects = sealed_effects
+            .and_then(|s| self.open_effects(&id, s))
             .ok_or_else(refused)?;
-        let effects: Vec<Effect> = serde_json::from_str(effects).map_err(|e| bad(e.to_string()))?;
+        let at = made_at(&id).ok_or_else(refused)?;
         for effect in &effects {
             if !self.could_be_of_call(effect, at)? {
                 return Err(refused());

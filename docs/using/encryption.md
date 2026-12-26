@@ -41,8 +41,9 @@ Sign in on the new device as usual. It then shows **Open your encrypted workspac
   keys", with the device's name, what it runs on and when it asked, and list it under Settings →
   Security → Devices asking for your keys (with a row in the sidebar) until it's approved,
   rejected, cancelled or runs out after 30 minutes. On one of them, choose **Compare codes**.
-  Check that both screens show the same six-digit code, then approve. If the codes don't match,
-  reject it: someone else may be trying to get your keys.
+  Check that both screens show the same six-digit code. Choose **The codes match** on the new device
+  and approve on the other, in either order. If they differ, reject it and choose **They're
+  different** on the new device: someone else may be trying to get your keys.
   - **Not now** puts the popup away and leaves the request in the list, for any of your devices.
   - If another device is already comparing codes, the request says which; **Check it here
     instead** moves it to this one. When the new device had already shown its code, it asks again
@@ -50,6 +51,8 @@ Sign in on the new device as usual. It then shows **Open your encrypted workspac
   - The new device keeps waiting wherever you go in the app, even after a restart, and says when
     it's approved or rejected. See [Notifications](notifications.md) for when other devices hear
     about it.
+  - Both devices and your server need Drusite 0.14.1 or later. With an older one, the new device says
+    it couldn't check whose keys it was given, and doesn't take them.
 - **Use your recovery key**: type the 24 words.
 
 Until then, the new device opens your standard workspaces as usual, and shows encrypted ones as
@@ -110,6 +113,9 @@ In Workspace settings → General, an owner can turn end-to-end encryption on or
   workspace. Search and Ask move to your devices. An owner can let the server's AI read pages
   when asked (Workspace settings → AI). Agents that connected through the server need a new
   [token made in the app](agents.md#a-token-for-an-encrypted-workspace), which carries the key.
+  On a 0.14.1 server it takes apps from 0.14.1: older ones leave the work to the others, so the
+  private pages of someone who has only an older app are encrypted once they update it. A file that
+  someone only named on a page, without having it, doesn't open there afterwards: add it again.
 - **Turning it off**: the server can read the workspace again. It takes the newest app and server
   (0.14 or later). Your devices check that someone in the workspace turned it off, and don't take the
   server's word for it: if it says the workspace isn't encrypted any more and can't show that, they

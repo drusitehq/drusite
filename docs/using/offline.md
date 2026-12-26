@@ -52,6 +52,10 @@ side by side, with what's different highlighted, who wrote each on which device,
 - **Keep both** leaves them all, as lines of the page like any other.
 - **Undo** takes a choice back, as long as the review is open.
 
+The name is that of whoever last typed in the line and left it reading as it does. If something was
+taken out of it since, or the line came from another entry of the day that has been deleted for good,
+the page can't show whose words it is, and says **Someone**.
+
 A choice counts on all your devices. You don't have to make one: the page works as it is, and the
 note goes once you've settled the lines, in the review or by editing the page. If you choose
 differently on two devices that haven't heard of each other, one of the two choices counts, the same

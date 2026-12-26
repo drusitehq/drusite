@@ -12,15 +12,21 @@
 //! - **A line answered differently** (`drusite_crdt`'s `page/clash`) has both answers until someone
 //!   chooses ([`Core::settle_clash`]).
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
+use drusite_crdt::Question;
 use drusite_model::{Block, BlockKind, PageId, PageKind, PropertyValue, journal};
 
 use crate::api::{
     ApiError, Clash, ClashAnswer, ComparedLine, ErrorCode, Event, KeptPage, SettledClash,
 };
 use crate::engine::Core;
-use crate::history::{BlockStatus, DiffSpan, VersionBlock, highlight, shown};
+use crate::history::{Author, BlockStatus, DiffSpan, VersionBlock, highlight, shown};
+
+/// The most other entries of a day read for who wrote what was brought in from them.
+const MOST_ENTRIES: usize = 4;
+/// The most of those looked at, and the most writers looked for in each.
+const MOST_LOOKED_AT: usize = 100;
 
 fn invalid(message: &str) -> ApiError {
     ApiError::new(ErrorCode::Invalid, message)
@@ -87,13 +93,11 @@ impl Core {
         if questions.is_empty() {
             return Ok(Vec::new());
         }
-        // An answer brought in from another entry of the day has that one's writer.
-        let mut docs = vec![id.to_string()];
-        docs.extend(self.other_entries(id)?);
-        let authors = self.authors(&docs);
+        let mut wrote = self.answered_by(id, &questions)?;
         Ok(questions
             .into_iter()
-            .map(|q| {
+            .enumerate()
+            .map(|(n, q)| {
                 let texts: Vec<String> = q.answers.iter().map(|a| a.text.clone()).collect();
                 Clash {
                     under: headings.get(&q.block).cloned().flatten(),
@@ -103,17 +107,72 @@ impl Core {
                         .answers
                         .into_iter()
                         .enumerate()
-                        .map(|(i, a)| ClashAnswer {
-                            spans: highlight(&a.text, &texts[usize::from(i == 0)]),
-                            id: a.id,
-                            kind: a.kind,
-                            author: a.by.and_then(|w| authors.get(&w.peer).cloned()),
-                            at: a.by.map_or(0.0, |w| w.at as f64),
+                        .map(|(i, a)| {
+                            let (author, at) = wrote.remove(&(n, i)).unwrap_or_default();
+                            ClashAnswer {
+                                spans: highlight(&a.text, &texts[usize::from(i == 0)]),
+                                id: a.id,
+                                kind: a.kind,
+                                author,
+                                at: at as f64,
+                            }
                         })
                         .collect(),
                 }
             })
             .collect())
+    }
+
+    /// Who wrote each answer, and when, by its question and place in it: those that a page's own
+    /// changes show, and those brought in from another entry of the day, which that one's show. A
+    /// writer's number is theirs in the document it was found in, and says nothing in another.
+    #[allow(clippy::type_complexity)]
+    fn answered_by(
+        &self,
+        id: PageId,
+        questions: &[Question],
+    ) -> Result<HashMap<(usize, usize), (Option<Author>, i64)>, ApiError> {
+        let mut found = HashMap::new();
+        let mut open = Vec::new();
+        for (n, q) in questions.iter().enumerate() {
+            for (i, a) in q.answers.iter().enumerate() {
+                match a.by {
+                    Some(w) => {
+                        let author = self.author(&id.to_string(), w.peer);
+                        found.insert((n, i), (author, w.at));
+                    }
+                    None => open.push(((n, i), &a.said)),
+                }
+            }
+        }
+        open.retain(|(_, said)| said.peers().next().is_some());
+        if open.is_empty() {
+            return Ok(found);
+        }
+        let named: BTreeSet<u64> = open.iter().flat_map(|(_, said)| said.peers()).collect();
+        let mut read = 0;
+        for doc in self.other_entries(id)?.into_iter().take(MOST_LOOKED_AT) {
+            if open.is_empty() || read == MOST_ENTRIES {
+                break;
+            }
+            let mut named = named.iter().take(MOST_LOOKED_AT);
+            if !named.any(|&p| self.author(&doc, p).is_some()) {
+                continue;
+            }
+            read += 1;
+            let Some(page) = doc.parse().ok().and_then(|d| self.store.load_page(d).ok()) else {
+                continue;
+            };
+            let mut writers = page.0.writers();
+            open.retain(|(key, said)| {
+                let Some(w) = writers.who(said) else {
+                    return true;
+                };
+                found.insert(*key, (self.author(&doc, w.peer), w.at));
+                false
+            });
+        }
+        Ok(found)
     }
 
     pub(crate) fn settled_clashes(&mut self, id: PageId) -> Result<Vec<SettledClash>, ApiError> {
@@ -264,5 +323,154 @@ impl Core {
         self.save_workspace()?;
         self.row_touched(into);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use drusite_model::Day;
+
+    use super::*;
+    use crate::api::{Command, Response};
+
+    struct Entries {
+        core: Core,
+        _dir: tempfile::TempDir,
+    }
+
+    impl Entries {
+        fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let key = crate::StoreKey::generate().unwrap();
+            let core = Core::open(dir.path(), &key, Box::new(|_| {})).unwrap();
+            Self { core, _dir: dir }
+        }
+
+        /// An entry for 20 December, made on `made` and moved there, that reads `text`, written by
+        /// `name`. Gives its page and whom it's by.
+        fn entry(&mut self, made: &str, text: &str, name: &str) -> (PageId, u64) {
+            let date: Day = made.parse().unwrap();
+            let Response::JournalDay { page, .. } =
+                self.core.handle(Command::OpenJournalDay { date }).unwrap()
+            else {
+                panic!()
+            };
+            // Written by someone else, as this device's own writing is always its own.
+            let (mut theirs, _) = self.core.store.load_page(page.id).unwrap();
+            let (peer, before) = (theirs.peer(), theirs.version());
+            let block = *theirs.order().last().unwrap();
+            theirs.insert_text(block, 0, text).unwrap();
+            // It comes here as any change of someone else's does.
+            let (mut here, mut at) = self.core.store.load_page(page.id).unwrap();
+            here.import(&theirs.export_updates(&before).unwrap())
+                .unwrap();
+            self.core.store.save_page(&here, &mut at).unwrap();
+            self.wrote(page.id, peer, name);
+            let day = PropertyValue::Date("2026-12-20".parse().unwrap());
+            let set = Command::SetProperty {
+                page: page.id,
+                name: journal::DATE.into(),
+                value: Some(day),
+            };
+            self.core.handle(set).unwrap();
+            (page.id, peer)
+        }
+
+        /// Says who `peer` is in a page, as the server does.
+        fn wrote(&mut self, page: PageId, peer: u64, name: &str) {
+            let author = format!(
+                r#"{{"name":"{name}","email":null,"device":null,"you":false,"agent":null}}"#
+            );
+            self.core
+                .store
+                .set_peers(&page.to_string(), &[(peer, author)])
+                .unwrap();
+        }
+
+        /// Who the answers to the page's one question are by.
+        fn names(&mut self, page: PageId) -> Vec<(String, Option<String>)> {
+            let mut clashes = self.core.page_clashes(page).unwrap();
+            assert_eq!(clashes.len(), 1, "{clashes:?}");
+            let mut names: Vec<_> = clashes
+                .remove(0)
+                .answers
+                .into_iter()
+                .map(|a| {
+                    let text = a.spans.into_iter().map(|s| s.text).collect();
+                    (text, a.author.map(|a| a.name))
+                })
+                .collect();
+            names.sort();
+            names
+        }
+    }
+
+    fn named(all: [(&str, Option<&str>); 2]) -> Vec<(String, Option<String>)> {
+        all.map(|(text, name)| (text.to_owned(), name.map(str::to_owned)))
+            .into()
+    }
+
+    #[test]
+    fn answers_of_two_joined_entries_are_by_who_wrote_each() {
+        let mut e = Entries::new();
+        let (into, _) = e.entry("2026-12-20", "Energy: 4", "Ada");
+        let (from, _) = e.entry("2026-12-21", "Energy: 3", "Vic");
+        e.core.join_entries(into, from).unwrap();
+        let both = named([("Energy: 3", Some("Vic")), ("Energy: 4", Some("Ada"))]);
+        assert_eq!(e.names(into), both);
+        // Chosen and taken back, too.
+        let clash = e.core.page_clashes(into).unwrap().remove(0);
+        for a in &clash.answers {
+            let undo = e.core.settle_clash(into, &clash.id, Some(&a.id)).unwrap();
+            assert!(e.core.page_clashes(into).unwrap().is_empty());
+            e.core.unsettle_clash(into, &undo).unwrap();
+            assert_eq!(e.names(into), both);
+        }
+        // Without the entry it came from, nothing shows whose it was.
+        e.core
+            .handle(Command::DeleteForever { page: from })
+            .unwrap();
+        assert_eq!(
+            e.names(into),
+            named([("Energy: 3", None), ("Energy: 4", Some("Ada"))])
+        );
+    }
+
+    /// A writer's number names someone in the document its line was found in, and in no other.
+    #[test]
+    fn another_entry_shows_only_who_wrote_the_line_there() {
+        for (text, name) in [("Energy: 9", None), ("Energy: 3", Some("Mallory"))] {
+            let mut e = Entries::new();
+            let (into, _) = e.entry("2026-12-20", "Energy: 4", "Vic");
+            let (from, _) = e.entry("2026-12-21", text, "Mallory");
+            // Joined with words that aren't there, or are, said to be by the other entry's writer.
+            let (page, _) = e.core.store.load_page(from).unwrap();
+            let changes = page.changes().unwrap();
+            let last = changes.last().unwrap();
+            let said = Some(drusite_crdt::Written {
+                peer: last.peer,
+                at: last.time,
+            });
+            // The same number in the entry that's kept is someone else.
+            e.wrote(into, last.peer, "Zoe");
+            let mut blocks = page.blocks().unwrap();
+            for b in &mut blocks {
+                if b.text() == text {
+                    b.spans[0].text = "Energy: 3".into();
+                }
+            }
+            e.core
+                .change_page(into, |page| {
+                    page.join_in(&blocks, |_| said)?;
+                    Ok(())
+                })
+                .unwrap();
+            e.core.workspace.trash_page(from, 1).unwrap();
+            assert_eq!(
+                e.names(into),
+                named([("Energy: 3", name), ("Energy: 4", Some("Vic"))])
+            );
+        }
     }
 }

@@ -293,6 +293,8 @@ async fn approve(old: &Device, new: &Device) {
     };
     assert_eq!(old_code, new_code);
     assert_eq!(old_code.len(), 6);
+    // The person says so on both.
+    new.handle(Command::E2eeConfirmCode { code: new_code });
     let yes = old.body(Command::E2eeApprove {
         approval: seen.to_string(),
     });
@@ -1753,7 +1755,7 @@ async fn read_file(device: &Device, blob: &str) -> Vec<u8> {
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    panic!("the file never came");
+    panic!("the file {blob} never came");
 }
 
 /// The attachment blocks of a page on a device.
@@ -1767,6 +1769,20 @@ fn attachments_of(device: &Device, page: PageId) -> Vec<drusite_model::BlockKind
         .map(|b| b.kind)
         .filter(|k| matches!(k, drusite_model::BlockKind::Attachment { .. }))
         .collect()
+}
+
+/// Puts an attachment block on a page; its file.
+fn put_block(device: &Device, page: PageId, kind: drusite_model::BlockKind) -> String {
+    let drusite_model::BlockKind::Attachment { blob, .. } = kind.clone() else {
+        panic!()
+    };
+    device.handle(Command::OpenPage { page });
+    device.handle(Command::Edit {
+        page,
+        edits: vec![Edit::InsertBlock { after: None, kind }],
+    });
+    device.handle(Command::ClosePage { page });
+    blob
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -2739,7 +2755,11 @@ async fn turn_off(device: &Device, ws: WorkspaceId) {
 async fn convert_until_done(device: &Device, ws: WorkspaceId) {
     for _ in 0..400 {
         let status = device
-            .ok("GET", &format!("api/v1/workspaces/{ws}/encryption"), None)
+            .ok(
+                "GET",
+                &format!("api/v1/workspaces/{ws}/encryption?checks=files"),
+                None,
+            )
             .await;
         device
             .core
@@ -2758,7 +2778,19 @@ async fn convert_until_done(device: &Device, ws: WorkspaceId) {
             return;
         };
         device.core.lock().unwrap().conversion_started(to).unwrap();
-        let batch = device.core.lock().unwrap().conversion_batch(20).unwrap();
+        let mut placed = drusite_core::conversion::Placed::default();
+        let questions = device.core.lock().unwrap().conversion_questions(20);
+        for asked in questions.unwrap() {
+            let path = format!("api/v1/workspaces/{ws}/encryption/files");
+            let answer = device.ok("POST", &path, Some(asked.clone())).await;
+            placed.take(&asked, &answer);
+        }
+        let batch = device
+            .core
+            .lock()
+            .unwrap()
+            .conversion_batch(20, Some(&placed))
+            .unwrap();
         if let Some(batch) = batch {
             let (status, done) = device
                 .api(
@@ -2979,7 +3011,217 @@ async fn a_standard_workspace_is_encrypted_and_back_again() {
         }
     })
     .await;
+    // A device that never had it gets it from the page, whose history has the key it had there.
+    let mut tablet = Device::new(&server, ada, "Tablet").await;
+    tablet.connect(Some(ws));
+    eventually("the budget on the tablet", || tablet.text(page).is_some()).await;
+    assert_eq!(read_file(&tablet, &blob).await, picture);
     mac.disconnect();
+    tablet.disconnect();
+}
+
+/// Turning encryption on gives each file a key, in the pages it's on. Someone who can write in the
+/// workspace names files they haven't got in pages of theirs, by their hashes: they get no key there,
+/// and those who have the files lose nothing by it.
+#[tokio::test(flavor = "multi_thread")]
+async fn encrypting_gives_nobody_the_key_of_a_file_they_only_name() {
+    use drusite_model::{BlockKind, CoverImage, PageCover, PageFile, PageIcon};
+    let Some(server) = common::serve(&[("DRUSITE__AUTH__PASSWORD__ENABLED", "true")]).await else {
+        return;
+    };
+    let pool = server.db.admin.pool().clone();
+    let sam = account(&server.state, "sam@example.com").await;
+    let alex = account(&server.state, "alex@example.com").await;
+    let mut mac = Device::new(&server, sam, "Mac").await;
+    set_up(&mac).await;
+    let mut laptop = Device::new(&server, alex, "Laptop").await;
+    set_up(&laptop).await;
+    mac.handle(Command::CreateWorkspace {
+        name: "Team".into(),
+        icon: String::new(),
+        encrypted: false,
+    });
+    let ws = mac.workspace();
+    let attach = |device: &Device, page: PageId, bytes: &[u8]| {
+        use base64::Engine as _;
+        let Response::Attachment { kind } = device.handle(Command::AddAttachment {
+            name: "a.png".into(),
+            mime: "image/png".into(),
+            data: base64::engine::general_purpose::STANDARD.encode(bytes),
+        }) else {
+            panic!()
+        };
+        put_block(device, page, kind)
+    };
+    let offer = mac.create_page("Offer");
+    let open = mac.create_page("Open");
+    let trap = mac.create_page("Trap");
+    let secret = attach(&mac, offer, b"PNG what we offer");
+    let shared = attach(&mac, open, b"PNG for everyone");
+    let logo = attach(&mac, open, b"PNG the logo");
+    let picture = |blob: &str| PageFile {
+        blob: blob.to_owned(),
+        mime: "image/png".into(),
+        sealed: None,
+    };
+    mac.handle(Command::SetPageIcon {
+        page: open,
+        icon: Some(PageIcon::Image {
+            file: picture(&logo),
+        }),
+    });
+    mac.connect(None);
+    eventually_db("everything on the server", || {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, bool>(
+                "SELECT (SELECT count(*) FROM documents WHERE head_seq > 0) >= 4
+                    AND (SELECT count(*) FROM attachments) = 3",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    })
+    .await;
+    // The offer is Sam's alone.
+    let path = format!("api/v1/workspaces/{ws}/pages/{offer}/move");
+    mac.ok("POST", &path, Some(json!({ "to": "private" })))
+        .await;
+    mac.refresh_trees(ws).await;
+    sqlx::query(
+        "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'editor')",
+    )
+    .bind(ws.as_uuid())
+    .bind(alex.as_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+    laptop.connect(Some(ws));
+    eventually("the pages on Alex's laptop", || {
+        laptop.workspace() == ws && laptop.text(trap).is_some() && laptop.text(open).is_some()
+    })
+    .await;
+    assert!(laptop.text(offer).is_none());
+
+    // Alex names the offer's picture every way there is, beside one that's really everyone's.
+    let named = |blob: &str| BlockKind::Attachment {
+        blob: blob.to_owned(),
+        name: "a.png".into(),
+        mime: "image/png".into(),
+        size: 5,
+        sealed: None,
+    };
+    put_block(&laptop, trap, named(&secret));
+    put_block(&laptop, trap, named(&shared));
+    put_block(&laptop, trap, named(&"0".repeat(64)));
+    laptop.handle(Command::SetPageCover {
+        page: trap,
+        cover: Some(PageCover {
+            image: CoverImage::Image {
+                file: picture(&secret),
+            },
+            position: 50,
+        }),
+    });
+    laptop.handle(Command::AddWorkspaceIcon {
+        name: "mine".into(),
+        file: picture(&secret),
+    });
+    let icons = |device: &Device| match device.handle(Command::WorkspaceIcons) {
+        Response::WorkspaceIcons { icons } => icons,
+        other => panic!("{other:?}"),
+    };
+    eventually("Alex's on Sam's Mac", || {
+        attachments_of(&mac, trap).len() == 3 && icons(&mac).len() == 1
+    })
+    .await;
+
+    // An app from before 0.14.1 would write a key wherever a file is named: it's asked to update,
+    // and leaves converting to the others.
+    let encryption = format!("api/v1/workspaces/{ws}/encryption");
+    let mut body = mac.core.lock().unwrap().begin_encryption().unwrap();
+    body.as_object_mut().unwrap().remove("checksFiles");
+    let (status, v) = mac.api("POST", &encryption, Some(body)).await;
+    assert_eq!((status, v["error"].as_str()), (400, Some("update_app")));
+    mac.core.lock().unwrap().conversion_refused().unwrap();
+    let body = mac.core.lock().unwrap().begin_encryption().unwrap();
+    mac.ok("POST", &encryption, Some(body)).await;
+    let (status, v) = mac.api("GET", &encryption, None).await;
+    assert_eq!((status, v["error"].as_str()), (400, Some("update_app")));
+
+    // Sam's Mac has every file, and converts it all.
+    convert_until_done(&mac, ws).await;
+    let keys = |device: &Device, page: PageId| -> Vec<(String, bool)> {
+        attachments_of(device, page)
+            .into_iter()
+            .map(|k| match k {
+                BlockKind::Attachment { blob, sealed, .. } => (blob, sealed.is_some()),
+                _ => unreachable!(),
+            })
+            .collect()
+    };
+    let trapped = keys(&mac, trap);
+    assert!(trapped.contains(&(secret.clone(), false)), "{trapped:?}");
+    assert!(trapped.contains(&(shared.clone(), true)), "{trapped:?}");
+    assert!(trapped.contains(&("0".repeat(64), false)), "{trapped:?}");
+    assert_eq!(keys(&mac, offer), [(secret.clone(), true)]);
+    assert!(keys(&mac, open).iter().all(|(_, key)| *key));
+    assert!(icons(&mac)[0].file.sealed.is_none());
+    let entry = |device: &Device, page: PageId| {
+        let Response::Pages { pages } = device.handle(Command::ListPages) else {
+            panic!()
+        };
+        pages.into_iter().find(|p| p.id == page).unwrap()
+    };
+    let Some(PageIcon::Image { file }) = entry(&mac, open).icon else {
+        panic!()
+    };
+    assert!(file.sealed.is_some(), "the page's icon has its key");
+
+    // Alex's laptop goes on, and has what it may have and no more.
+    let status = laptop
+        .ok("GET", &format!("{encryption}?checks=files"), None)
+        .await;
+    assert_eq!(status["encryption"], "encrypted");
+    mac.type_text(open, "after: ");
+    laptop.sync().await;
+    eventually("what Sam writes after, on Alex's laptop", || {
+        laptop.text(open).is_some_and(|t| t.contains("after"))
+    })
+    .await;
+    for (blob, bytes) in [
+        (&shared, &b"PNG for everyone"[..]),
+        (&logo, b"PNG the logo"),
+    ] {
+        assert_eq!(read_file(&laptop, blob).await, bytes);
+    }
+    let asked = laptop.core.lock().unwrap().handle(Command::ReadAttachment {
+        blob: secret.clone(),
+    });
+    assert!(asked.is_err());
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let held = laptop.core.lock().unwrap().attachment(&secret).unwrap();
+    assert_eq!(held, None);
+    // Nor is the key anywhere in what the laptop has.
+    let Some(BlockKind::Attachment {
+        sealed: Some(key), ..
+    }) = attachments_of(&mac, offer).into_iter().next()
+    else {
+        panic!()
+    };
+    for page in [open, trap] {
+        assert!(!format!("{:?}", attachments_of(&laptop, page)).contains(&key.key));
+    }
+    // Sam gives it to everyone after all, by adding it again.
+    attach(&mac, open, b"PNG what we offer");
+    eventually("the picture's block on Alex's laptop", || {
+        keys(&laptop, open).contains(&(secret.clone(), true))
+    })
+    .await;
+    assert_eq!(read_file(&laptop, &secret).await, b"PNG what we offer");
+    mac.disconnect();
+    laptop.disconnect();
 }
 
 /// Two people wrote in the same page, and the owner turns encryption off: the owner's device sends the
@@ -3052,9 +3294,76 @@ async fn a_page_two_people_wrote_in_is_readable_again() {
         assert!(before.iter().any(|(_, u)| u == who.as_uuid()), "{before:?}");
     }
 
+    // Each adds a picture; and Alex names Sam's on another page, with a key that isn't its own.
+    let attach = |device: &Device, page: PageId, bytes: &[u8]| {
+        use base64::Engine as _;
+        let Response::Attachment { kind } = device.handle(Command::AddAttachment {
+            name: "a.png".into(),
+            mime: "image/png".into(),
+            data: base64::engine::general_purpose::STANDARD.encode(bytes),
+        }) else {
+            panic!()
+        };
+        put_block(device, page, kind)
+    };
+    let sams = attach(&mac, page, b"PNG Sam's picture");
+    let alexs = attach(&laptop, page, b"PNG Alex's picture");
+    let trap = mac.create_page("Trap");
+    eventually("the other page on Alex's laptop", || {
+        laptop.text(trap).is_some()
+    })
+    .await;
+    put_block(
+        &laptop,
+        trap,
+        drusite_model::BlockKind::Attachment {
+            blob: sams.clone(),
+            name: "a.png".into(),
+            mime: "image/png".into(),
+            size: 5,
+            sealed: Some(drusite_model::SealedFile {
+                id: "0".repeat(64),
+                key: "A".repeat(43),
+            }),
+        },
+    );
+    eventually("all of it on Sam's Mac", || {
+        attachments_of(&mac, page).len() == 2 && attachments_of(&mac, trap).len() == 1
+    })
+    .await;
+    read_file(&mac, &alexs).await;
+    let before = writers().await;
+
     turn_off(&mac, ws).await;
     convert_until_done(&mac, ws).await;
-    assert_eq!(writers().await, before, "each change is still its writer's");
+    // (Sam's Mac wrote too, taking the pictures' keys off the page.)
+    let after = writers().await;
+    assert!(
+        before.iter().all(|w| after.contains(w)),
+        "each change is still its writer's: {after:?}"
+    );
+    // Whoever converted it, both pictures open for both, on the page where their keys were right.
+    for blob in [&sams, &alexs] {
+        for device in [&mac, &laptop] {
+            let path = format!("api/v1/workspaces/{ws}/attachments/{blob}");
+            let mut status = 0;
+            for _ in 0..100 {
+                status = device.api("GET", &path, None).await.0;
+                if status == 200 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            assert_eq!(status, 200);
+        }
+    }
+    let proven: Vec<uuid::Uuid> =
+        sqlx::query_scalar("SELECT doc_id FROM file_places WHERE workspace_id = $1 AND proven")
+            .bind(ws.as_uuid())
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(proven, [*page.as_uuid(); 2]);
     let text = {
         let mut tx = server.state.db().as_system().await.unwrap();
         let doc = drusite_server::sync::store::load(&server.state, &mut tx, *page.as_uuid())
@@ -3528,25 +3837,30 @@ async fn an_agent_token_uses_an_encrypted_workspace_through_the_servers_mcp() {
         .iter()
         .find(|i| i["id"] == deleted.id.as_str())
         .unwrap();
-    // Only for the call the summary was sealed for, and only what was changed then.
-    let sealed_summary = item["sealedSummary"].as_str().map(str::to_owned);
-    let undo = |id: &str, sealed_summary: Option<String>, effects: String| {
+    // Only for the call they were sealed for, and only as they were sealed.
+    let sealed = item["sealedEffects"].as_str().map(str::to_owned);
+    assert!(sealed.is_some());
+    let undo = |id: &str, sealed_effects: Option<String>| {
         mac.core
             .lock()
             .unwrap()
             .handle(Command::UndoSealedAgentCall {
                 id: id.to_owned(),
-                sealed_summary,
-                effects,
+                sealed_effects,
             })
     };
-    let effects = item["effects"].to_string();
-    assert!(undo(&deleted.id, None, effects.clone()).is_err());
+    assert!(undo(&deleted.id, None).is_err());
     let another = activity.iter().find(|c| c.id != deleted.id).unwrap();
-    assert!(undo(&another.id, sealed_summary.clone(), effects.clone()).is_err());
-    let made_here = json!([{ "type": "created", "page": page }]).to_string();
-    assert!(undo(&deleted.id, sealed_summary.clone(), made_here).is_err());
-    undo(&deleted.id, sealed_summary, effects).unwrap();
+    assert!(undo(&another.id, sealed.clone()).is_err());
+    let others = items.as_array().unwrap().iter();
+    let others = others.filter(|i| i["id"] != deleted.id.as_str());
+    for other in others {
+        let theirs = other["sealedEffects"].as_str().map(str::to_owned);
+        assert!(undo(&deleted.id, theirs).is_err());
+    }
+    let summary = item["sealedSummary"].as_str().map(str::to_owned);
+    assert!(undo(&deleted.id, summary).is_err());
+    undo(&deleted.id, sealed).unwrap();
     mac.ok(
         "POST",
         &format!(
@@ -3702,6 +4016,64 @@ async fn an_agent_token_uses_an_encrypted_workspace_through_the_servers_mcp() {
         mac.text(page).is_some_and(|t| t.contains("key-3d4e"))
     })
     .await;
+    // Without its person's word on which workspaces it's for (a token made before 0.14.1), no device
+    // gives it the next key, and the list says so. With it, it catches up.
+    let scope: Vec<u8> =
+        sqlx::query_scalar("SELECT scope FROM e2ee_token_certificates WHERE grant_id = $1")
+            .bind(grant)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let set_scope = |scope: Option<Vec<u8>>| {
+        sqlx::query("UPDATE e2ee_token_certificates SET scope = $2 WHERE grant_id = $1")
+            .bind(grant)
+            .bind(scope)
+            .execute(&pool)
+    };
+    assert_eq!(
+        mac.ok("GET", "api/v1/agent-tokens", None).await[0]["unsigned"],
+        false
+    );
+    set_scope(None).await.unwrap();
+    sqlx::query("UPDATE e2ee_container_epochs SET rotation_due = true WHERE container = $1")
+        .bind(ws.as_uuid())
+        .execute(&pool)
+        .await
+        .unwrap();
+    drusite_server::sync::keywork::nudge(&server.state, *ws.as_uuid()).await;
+    eventually_db("epoch 3", || {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, Option<i32>>(
+                "SELECT max(epoch) FROM e2ee_container_epochs WHERE container = $1",
+            )
+            .bind(ws.as_uuid())
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+                == Some(3)
+        }
+    })
+    .await;
+    assert!(!token_wraps(&pool, grant).await.contains(&3));
+    assert_eq!(
+        mac.ok("GET", "api/v1/agent-tokens", None).await[0]["unsigned"],
+        true
+    );
+    let (said, failed) = mcp
+        .tool(
+            "append_to_page",
+            json!({ "page": page.to_string(), "markdown": "without the new key" }),
+        )
+        .await;
+    assert!(failed && said.contains("rotate the token"), "{said}");
+    set_scope(Some(scope)).await.unwrap();
+    drusite_server::sync::keywork::nudge(&server.state, *ws.as_uuid()).await;
+    eventually_db("the token's wrap of epoch 3", || {
+        let pool = pool.clone();
+        async move { token_wraps(&pool, grant).await.contains(&3) }
+    })
+    .await;
     assert_eq!(mac.quarantined(), 0);
     let read = mcp
         .ok("read_page", json!({ "page": page.to_string() }))
@@ -3742,7 +4114,7 @@ async fn an_agent_token_uses_an_encrypted_workspace_through_the_servers_mcp() {
             .is_none()
     );
     assert!(token_wraps(&pool, old_grant).await.is_empty());
-    assert_eq!(token_wraps(&pool, grant).await, vec![2]);
+    assert_eq!(token_wraps(&pool, grant).await, vec![3]);
     let agents = mac.ok("GET", "api/v1/agent-tokens", None).await;
     assert_eq!(agents.as_array().unwrap().len(), 1, "{agents}");
     assert_eq!(agents[0]["name"], "Hermes");
@@ -3756,9 +4128,9 @@ async fn an_agent_token_uses_an_encrypted_workspace_through_the_servers_mcp() {
         .ok("read_page", json!({ "page": page.to_string() }))
         .await;
     assert!(read.contains("key-3d4e"), "{read}");
-    eventually_db("epoch 3, with the new token's wrap", || {
+    eventually_db("epoch 4, with the new token's wrap", || {
         let pool = pool.clone();
-        async move { token_wraps(&pool, grant).await.contains(&3) }
+        async move { token_wraps(&pool, grant).await.contains(&4) }
     })
     .await;
     assert!(token_wraps(&pool, old_grant).await.is_empty());

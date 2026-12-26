@@ -8,3 +8,7 @@ declare module "node:fs" {
   /** A file's bytes (a fixture to paste, say), as base64 for a page to take. */
   export function readFileSync(path: string | URL): { toString(encoding: "base64"): string };
 }
+
+declare module "node:url" {
+  export function fileURLToPath(url: URL): string;
+}

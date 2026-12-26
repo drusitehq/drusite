@@ -11,6 +11,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::Supervisor;
+use crate::conversion::Placed;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -27,7 +28,17 @@ struct Status {
     /// The server passes such proofs on (from 0.14).
     #[serde(default)]
     passes_proofs: bool,
+    /// It says which files are really in a document (from 0.14.1).
+    #[serde(default)]
+    checks_files: bool,
 }
+
+/// Asked for with where converting is up to: this app seals a file only where it's really from
+/// (servers from 0.14.1 tell an older one nothing while a workspace is being encrypted, so that it
+/// leaves that to the others).
+const STATUS: &str = "encryption?checks=files";
+/// Documents converted at a time.
+const BATCH: usize = 20;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -63,7 +74,7 @@ impl Supervisor {
     /// Turns it off again (owners): the same steps, the other way.
     pub async fn stop_encryption(&self) -> Result<(), String> {
         let status: Status = self
-            .call("GET", &self.ws_path("encryption")?, None)
+            .call("GET", &self.ws_path(STATUS)?, None)
             .await
             .map_err(|f| f.message)?;
         if !status.passes_proofs {
@@ -96,7 +107,7 @@ impl Supervisor {
     pub async fn convert(&self) -> Result<usize, String> {
         let encrypted_here = self.with_core(|c| Ok(c.encrypted_here()))?;
         let converting_here = self.with_core(|c| Ok(c.converting_to()))?;
-        let status: Status = match self.call("GET", &self.ws_path("encryption")?, None).await {
+        let status: Status = match self.call("GET", &self.ws_path(STATUS)?, None).await {
             Ok(s) => s,
             // An older server, or a workspace not on the server: nothing to convert.
             Err(_) => return Ok(0),
@@ -133,7 +144,24 @@ impl Supervisor {
                 return Ok(0);
             }
         }
-        let Some(batch) = self.with_core(|c| c.conversion_batch(20))? else {
+        let placed = if status.checks_files {
+            let mut placed = Placed::default();
+            for asked in self.with_core(|c| c.conversion_questions(BATCH))? {
+                let answer: Value = self
+                    .call(
+                        "POST",
+                        &self.ws_path("encryption/files")?,
+                        Some(asked.clone()),
+                    )
+                    .await
+                    .map_err(|f| f.message)?;
+                placed.take(&asked, &answer);
+            }
+            Some(placed)
+        } else {
+            None
+        };
+        let Some(batch) = self.with_core(|c| c.conversion_batch(BATCH, placed.as_ref()))? else {
             return Ok(0);
         };
         let done: BatchDone = self

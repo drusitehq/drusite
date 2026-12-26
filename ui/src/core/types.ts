@@ -646,6 +646,11 @@ resetFrom?: number | null } |
  */
 { type: "e2eeReveal"; approval: string; accountSigning: string } | 
 /**
+ *  The person says the approving device shows `code`, the waiting device's, too. Until then
+ *  this device takes no keys. Answered with [`Response::Done`].
+ */
+{ type: "e2eeConfirmCode"; code: string } | 
+/**
  *  An approving device takes up a request. Answered with [`Response::E2eeBody`]: the body
  *  for `…/approvals/{id}/answer`.
  */
@@ -697,12 +702,12 @@ resetFrom?: number | null } |
 { type: "openServerAgentCalls"; items: string } | 
 /**
  *  Undoes an agent's call through the server in an end-to-end encrypted workspace, here
- *  (the server can't): `id`, `sealed_summary` and `effects` are the call's, as the server
- *  lists it. Refused unless what it says was changed was changed when that call was made.
+ *  (the server can't): `id` and `sealed_effects` are the call's, as the server lists it.
+ *  Refused unless they were sealed with the workspace's key for that call.
  *  The undo syncs like any edit. Answered with [`Response::Done`]; then the UI tells the
  *  server (`POST ws/agent-activity/<id>/undone`).
  */
-{ type: "undoSealedAgentCall"; id: string; sealedSummary: string | null; effects: string } | 
+{ type: "undoSealedAgentCall"; id: string; sealedEffects: string | null } | 
 /**
  *  Moves a page in an end-to-end encrypted workspace (Private, Shared, or back to the
  *  workspace), done by this device since the server can't. Answered with
@@ -778,16 +783,26 @@ encrypted?: boolean } |
  */
 { type: "removeWorkspace"; workspace: WorkspaceId; force: boolean } | 
 /**
- *  A page's versions, newest first, grouped by `window` seconds (0: every change).
- *  Answered with [`Response::History`].
+ *  A page's versions, newest first, grouped by `window` seconds (0: every change). They come
+ *  in parts, as there can be very many. Answered with [`Response::History`], which says
+ *  whether there are earlier ones.
  */
-{ type: "pageHistory"; page: PageId; window: number } | 
+{ type: "pageHistory"; page: PageId; window: number; 
+/**  The versions before this one (the last one's ID of the part before); the newest without. */
+before?: string | null; 
+/**
+ *  How many at most: 50 unless given, and never more than 200. It can be fewer, also when
+ *  there are earlier ones.
+ */
+limit?: number | null; 
+/**  Only those with a name, however old. */
+onlyNamed?: boolean } | 
 /**
  *  Version `version` of a page as it looked, with what changed since `compare` (another
- *  version's ID) highlighted; nothing is highlighted without one. Answered with
- *  [`Response::Version`].
+ *  version's ID) highlighted, or else since the version before it in the list grouped by
+ *  `window`; nothing is highlighted without either. Answered with [`Response::Version`].
  */
-{ type: "pageVersion"; page: PageId; version: string; compare: string | null } | 
+{ type: "pageVersion"; page: PageId; version: string; compare: string | null; window?: number | null } | 
 /**  Puts a page back to how it was at `version`, as a new edit that history keeps. */
 { type: "restoreVersion"; page: PageId; version: string } | 
 /**  Names a version of a page, or takes its name away (`None`). */
@@ -1332,7 +1347,13 @@ export type E2eeStatus =
  *  What this device holds doesn't follow from the server's keys: they were reset elsewhere,
  *  or aren't what they claim.
  */
-{ state: "mismatch" };
+{ state: "mismatch" } | 
+/**
+ *  The device was approved, but nothing the approving device signed says for which account:
+ *  it (or the server) is older than 0.14.1, or the server isn't honest. No keys were taken, and
+ *  the device asks again. Said once; then it's [`Self::NeedsDevice`].
+ */
+{ state: "unproven" };
 
 /**  One change to a page, as the editor makes it. */
 export type Edit = { type: "insertText"; block: BlockId; pos: number; text: string } | { type: "deleteText"; block: BlockId; pos: number; len: number } | { type: "format"; block: BlockId; start: number; end: number; mark: Mark; on: boolean } | 
@@ -1388,7 +1409,9 @@ export type ErrorCode = "unknownPage" | "unknownBlock" |
 /**  The file isn't on this device yet; it's being fetched. */
 "notHere" | 
 /**  The Markdown folder holds another workspace's pages. */
-"otherWorkspace" | "internal";
+"otherWorkspace" | 
+/**  A device asking to be approved showed its code to another device already: it asks again. */
+"otherApprover" | "internal";
 
 /**
  *  Something that happened in the core that the UI didn't ask for, or that other views of the
@@ -1551,9 +1574,11 @@ export type Grouping = {
 /**  Heading levels 1 to 3, as in Notion. Serialized as `"h1"`, `"h2"`, `"h3"`. */
 export type HeadingLevel = "h1" | "h2" | "h3";
 
-/**  The list of versions, newest first. */
+/**  Part of the list of versions, newest first. */
 export type History = {
 	versions: HistoryVersion[],
+	/**  There are more, before the last of these. */
+	earlier: boolean,
 };
 
 /**  One version in the list. */

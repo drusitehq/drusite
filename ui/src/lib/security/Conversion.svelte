@@ -38,7 +38,7 @@
 
   async function load() {
     here = (await client.listWorkspaces()).find((w) => w.current) ?? null;
-    if (here?.role) status = await client.api<Status>("GET", "ws/encryption");
+    if (here?.role) status = await client.api<Status>("GET", "ws/encryption?checks=files");
   }
 
   onMount(() => {

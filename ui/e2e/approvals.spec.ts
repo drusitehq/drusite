@@ -137,6 +137,13 @@ test("the device asking keeps waiting anywhere, and its bar fits a phone", async
   await expect(bar).toContainText("305 118", { timeout: 15_000 });
   expect((await text.boundingBox())!.width).toBeGreaterThan(250);
   expect((await text.boundingBox())!.height).toBeLessThan(70);
+  // Whether the codes match is asked here too, with both answers in reach.
+  const box = (await bar.boundingBox())!;
+  for (const name of ["They're different", "The codes match"]) {
+    const answer = (await bar.getByRole("button", { name }).boundingBox())!;
+    expect(answer.x).toBeGreaterThanOrEqual(box.x);
+    expect(answer.x + answer.width).toBeLessThanOrEqual(box.x + box.width);
+  }
   // Turned down: said in full lines too.
   await page.evaluate(() => {
     const own = window.drusiteMemoryCore!.e2ee.own!;
@@ -148,6 +155,72 @@ test("the device asking keeps waiting anywhere, and its bar fits a phone", async
   expect((await outcome.boundingBox())!.height).toBeLessThan(110);
   await outcome.getByRole("button", { name: "Close" }).click();
   await expect(outcome).toHaveCount(0);
+});
+
+/** A device without the keys that asked for them, with the code on its screen. */
+async function comparing(page: Page) {
+  await openApp(page);
+  await page.evaluate(() => {
+    const core = window.drusiteMemoryCore!;
+    core.e2ee.keysElsewhere();
+    core.setAccount({ server: "https://notes.example.test/", email: "ada@example.test", phase: "online", message: null, serverVersion: "1.7.0" });
+  });
+  const sheet = await openSettings(page, "Security");
+  await sheet.getByRole("button", { name: "Approve from another device" }).click();
+  const asking = sheet.getByTestId("asking");
+  await expect(asking).toContainText("Waiting for another device");
+  await page.evaluate(() => window.drusiteMemoryCore!.e2ee.answerOwn("MacBook"));
+  await expect(asking.getByLabel("Code")).toHaveText("305 118", { timeout: 15_000 });
+  return { sheet, asking };
+}
+
+test("a device takes the keys only once its person says the codes match there too", async ({ page }) => {
+  test.skip(wasm(), "it signs in to the in-memory core's server");
+  const { sheet, asking } = await comparing(page);
+  // Approved, says the server: not enough by itself.
+  await page.evaluate(() => window.drusiteMemoryCore!.e2ee.approveOwn());
+  await page.waitForTimeout(3000);
+  await expect(asking.getByLabel("Code")).toHaveText("305 118");
+  await expect(sheet.getByText("Devices with your keys")).toHaveCount(0);
+  await asking.getByRole("button", { name: "The codes match" }).click();
+  await expect(sheet.getByText("Devices with your keys")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("asking-outcome")).toContainText("Approved on MacBook");
+  // Read, it goes by itself.
+  await expect(page.getByTestId("asking-outcome")).toHaveCount(0, { timeout: 15_000 });
+});
+
+test("codes said to match first, then approved", async ({ page }) => {
+  test.skip(wasm(), "it signs in to the in-memory core's server");
+  const { sheet, asking } = await comparing(page);
+  await asking.getByRole("button", { name: "The codes match" }).click();
+  await expect(asking).toContainText("This device takes your keys once you approve it there.");
+  await expect(asking.getByRole("button", { name: "They're different" })).toHaveCount(0);
+  await page.evaluate(() => window.drusiteMemoryCore!.e2ee.approveOwn());
+  await expect(sheet.getByText("Devices with your keys")).toBeVisible({ timeout: 15_000 });
+});
+
+test("codes that differ end the request, and nothing is taken", async ({ page }) => {
+  test.skip(wasm(), "it signs in to the in-memory core's server");
+  const { sheet, asking } = await comparing(page);
+  await asking.getByRole("button", { name: "They're different" }).click();
+  await expect(asking).toHaveCount(0);
+  await expect(page.getByTestId("asking-outcome")).toContainText("The codes didn't match, so the request ended.");
+  expect(await page.evaluate(() => window.drusiteMemoryCore!.e2ee.own!.state)).toBe("denied");
+  await expect(sheet.getByRole("button", { name: "Approve from another device" })).toBeVisible();
+});
+
+test("an approval that doesn't say whose keys they are isn't taken, and says what to do", async ({ page }) => {
+  test.skip(wasm(), "it signs in to the in-memory core's server");
+  const { sheet, asking } = await comparing(page);
+  await asking.getByRole("button", { name: "The codes match" }).click();
+  await page.evaluate(() => {
+    const e2ee = window.drusiteMemoryCore!.e2ee;
+    e2ee.unsigned = true;
+    e2ee.approveOwn();
+  });
+  await expect(page.getByTestId("asking-outcome")).toContainText("Update Drusite on your other device and on your server", { timeout: 15_000 });
+  await expect(sheet.getByRole("button", { name: "Approve from another device" })).toBeVisible();
+  await expect(sheet.getByText("Devices with your keys")).toHaveCount(0);
 });
 
 test("a device that restarts while asking picks its request up again, and hears it ran out", async ({ page }) => {

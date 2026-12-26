@@ -70,7 +70,17 @@ export class MemoryHistory {
     return this.snaps.get(page) ?? [];
   }
 
-  history(page: PageId, window: number): History {
+  /** Part of the list, as the Rust core gives it: the newest, or those before a version. */
+  history(page: PageId, window: number, part: { before?: string | null; limit?: number | null; onlyNamed?: boolean } = {}): History {
+    const all = this.all(page, window);
+    const from = part.before ? all.findIndex((v) => v.id === part.before) + 1 : 0;
+    if (part.before && from === 0) throw { code: "invalid", message: "That isn't a version of this page." };
+    const rest = all.slice(from).filter((v) => !part.onlyNamed || v.named);
+    const limit = Math.min(Math.max(part.limit ?? 50, 1), 200);
+    return { versions: rest.slice(0, limit), earlier: rest.length > limit };
+  }
+
+  private all(page: PageId, window: number): HistoryVersion[] {
     const list = this.list(page);
     const groups: { last: number; at: number; kind: Snap["kind"]; from?: number; changes: number }[] = [];
     list.forEach((s, i) => {
@@ -99,8 +109,7 @@ export class MemoryHistory {
         changes: g.changes,
       };
     });
-    versions.reverse();
-    return { versions };
+    return versions.reverse();
   }
 
   private at(page: PageId, id: string): Snap {
@@ -110,9 +119,11 @@ export class MemoryHistory {
     return snap;
   }
 
-  version(page: PageId, id: string, compare: string | null): VersionView {
+  version(page: PageId, id: string, compare: string | null, window: number | null = null): VersionView {
     const s = this.at(page, id);
-    const base = compare ? this.at(page, compare) : null;
+    const all = compare || window === null ? [] : this.all(page, window);
+    const before = compare ?? all[all.findIndex((v) => v.id === id) + 1]?.id;
+    const base = before ? this.at(page, before) : null;
     const blocks = diffBlocks(base?.blocks ?? null, s.blocks);
     const oldTitle = base && base.title !== s.title ? base.title : null;
     const fields: FieldChange[] = [];

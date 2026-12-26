@@ -7,6 +7,7 @@
   import type { CoreClient } from "../core/client";
   import { dayAt, daysBetween, formatDate, formatDateTime, formatTime, startOfDay, today } from "../core/time";
   import type { AgentAccess, AgentActivityQuery, AgentCall, AgentCursor, AgentToken, LocalAgents } from "../core/types";
+  import { reportError } from "../core/errors";
   import { plural, t } from "./i18n/i18n";
   import TokenReveal from "./TokenReveal.svelte";
   import Icon from "./ui/Icon.svelte";
@@ -264,12 +265,16 @@
     }
   }
 
+  /** Why a call wasn't undone, said beside it: a message on the page behind Settings isn't seen. */
+  let refused = $state<{ call: string; why: string } | null>(null);
+
   async function undo(call: AgentCall) {
+    refused = null;
     try {
       await client.undoAgentCall(call.id, call.source);
       await loadActivity();
     } catch (e) {
-      onerror(e);
+      refused = { call: call.source + call.id, why: reportError(e) };
     }
   }
 
@@ -427,6 +432,7 @@
               <div class="list-row-text">
                 <span>{call.summary}</span>
                 <small>{call.agent} · {Date.now() - call.at < 3_600_000 ? when_(call.at) : formatTime(call.at, { hour: "numeric", minute: "2-digit" })}{call.source === "server" ? ` · ${t("through the server")}` : ""}</small>
+                {#if refused?.call === call.source + call.id}<p class="field-error" role="alert">{refused.why}</p>{/if}
               </div>
               {#if call.undoneAt}
                 <span class="badge muted">{t("Undone")}</span>

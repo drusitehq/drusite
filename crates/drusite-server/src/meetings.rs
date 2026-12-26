@@ -3,7 +3,7 @@
 //! Meeting notes, made on the server: a recording (an attachment of the workspace) becomes a
 //! transcript and a summary in the meeting's page, with the models the person chose from the
 //! server's or their account's. It runs as a job, so the app can close and the phone can lock;
-//! every node runs a worker, `SKIP LOCKED` shares the jobs, and a job a node dropped (a restart)
+//! every node runs a few at once ([`Lane`]), one for each person, and a job a node dropped (a crash)
 //! is taken up again once its lock runs out. Each part's words are kept as they come, so it
 //! picks up where it stopped.
 //!
@@ -20,6 +20,7 @@
 //! it syncs. What was sent to which provider is recorded in the audit log, without the text.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Json;
@@ -36,6 +37,7 @@ use drusite_model::meeting::{DURATION_COLUMN, SealedLine, SealedNotes, TITLE_PRE
 use drusite_model::{BlockKind, PageId, UserId, WorkspaceId};
 use serde::Deserialize;
 use serde_json::json;
+use tokio::sync::Notify;
 use uuid::Uuid;
 
 use crate::ai::refs::{ModelRef, Place};
@@ -43,15 +45,19 @@ use crate::ai::{self, Feature, Resolved, Unusable};
 use crate::app::AppState;
 use crate::ask::AskError;
 use crate::ask::audit::{self, Call};
+use crate::attachments::{NOT_READY, Read};
 use crate::auth::Authenticated;
+use crate::files::{For, Found};
 use crate::policy::Role;
 use crate::storage::Apart;
 use crate::sync::store;
 
 /// The setting holding extra instructions for summaries, synced with the workspace.
 pub const SUMMARY_INSTRUCTIONS_SETTING: &str = "meetings.instructions";
-/// How long a running job is held before another node may take it up.
-const LOCK_MINUTES: i32 = 15;
+/// How long a running job is held before another node may take it up. It's held again well before.
+const LOCK: Duration = Duration::from_secs(15 * 60);
+/// How often a running job is looked at, for whether it was stopped.
+const CHECK: Duration = Duration::from_secs(3);
 /// How often recordings nothing needs any more are looked for, and how long one may wait for the
 /// request that uses it.
 const SWEEP: Duration = Duration::from_secs(5 * 60);
@@ -141,6 +147,25 @@ async fn start(
         .map(|l| l.trim().to_ascii_lowercase())
         .filter(|l| !l.is_empty())
         .filter(|l| l.len() <= 8 && l.chars().all(|c| c.is_ascii_alphabetic() || c == '-'));
+    let Some(blob) = crate::storage::BlobId::parse(&body.blob) else {
+        return Err(AskError::Invalid("That isn't a recording.".into()));
+    };
+    if !encrypted {
+        // One they may have, as if they downloaded it: naming it isn't enough.
+        match crate::files::find(&state, ws, &blob, For::Person(auth.user)).await? {
+            Found::File(..) => {}
+            Found::Missing => {
+                return Err(AskError::Unavailable(
+                    "not_synced",
+                    "The recording hasn't reached the server yet. Try again once it's uploaded."
+                        .into(),
+                ));
+            }
+            Found::Later => {
+                return Err(AskError::Unavailable("not_ready", NOT_READY.into()));
+            }
+        }
+    }
     let mut tx = state.db().as_user(auth.user).await?;
     for (r, feature) in [
         (Some(&transcription), Feature::Transcription),
@@ -172,19 +197,6 @@ async fn start(
         return Err(AskError::Unavailable(
             "not_synced",
             "The meeting's page hasn't reached the server yet. Try again in a moment.".into(),
-        ));
-    }
-    let Some(blob) = crate::storage::BlobId::parse(&body.blob) else {
-        return Err(AskError::Invalid("That isn't a recording.".into()));
-    };
-    if !encrypted
-        && crate::attachments::find_blob(&state, &mut tx, ws, &blob)
-            .await?
-            .is_none()
-    {
-        return Err(AskError::Unavailable(
-            "not_synced",
-            "The recording hasn't reached the server yet. Try again once it's uploaded.".into(),
         ));
     }
     // A newer request for the same recording replaces the one running for it.
@@ -851,9 +863,84 @@ async fn settle(state: &AppState, user: UserId, ws: Uuid, page: Uuid) {
 
 // ---- The worker ----
 
+/// Jobs don't all wait in one line: one on someone's own provider takes as long as that provider
+/// likes, so it only ever holds up others like it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Lane {
+    /// On this server's providers alone.
+    Server,
+    /// A recording transcribed with someone's own provider: it's in memory all the while.
+    OwnRecording,
+    /// A summary by someone's own provider: little more than a connection that waits.
+    OwnSummary,
+}
+
+impl Lane {
+    const ALL: [Self; 3] = [Self::Server, Self::OwnRecording, Self::OwnSummary];
+
+    /// The jobs `j` of this lane, in SQL.
+    const fn jobs(self) -> &'static str {
+        match self {
+            Self::Server => {
+                "NOT (j.transcription LIKE 'account:%' OR j.summaries LIKE 'account:%')"
+            }
+            Self::OwnRecording => {
+                "(j.transcription LIKE 'account:%' OR j.summaries LIKE 'account:%')
+                 AND j.kind = 'transcribe'"
+            }
+            Self::OwnSummary => "j.summaries LIKE 'account:%' AND j.kind = 'summarize'",
+        }
+    }
+}
+
+/// How many jobs one server runs at once. Up to four recordings are in memory at a time, each up to
+/// `[attachments] max_bytes`.
+#[derive(Debug, Clone, Copy)]
+pub struct Limits {
+    pub server: usize,
+    pub own_recordings: usize,
+    pub own_summaries: usize,
+    /// How long someone's own provider may take over a recording while others wait for the place:
+    /// then it's put back, to go on from the part it was at. Twice as long each time, since what a
+    /// sealed job had done is lost.
+    pub turn: Duration,
+    /// How long a job is held at a time: when a node drops it, another waits that long.
+    pub lock: Duration,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            server: 2,
+            own_recordings: 2,
+            own_summaries: 16,
+            turn: Duration::from_secs(10 * 60),
+            lock: LOCK,
+        }
+    }
+}
+
+impl Limits {
+    const fn of(&self, lane: Lane) -> usize {
+        match lane {
+            Lane::Server => self.server,
+            Lane::OwnRecording => self.own_recordings,
+            Lane::OwnSummary => self.own_summaries,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 struct Job {
     id: Uuid,
+    /// This server, as `runner` names it.
+    runner: Uuid,
+    /// How long it's held at a time.
+    lock: Duration,
+    /// Told when its turn is over.
+    over: Arc<Notify>,
+    /// The turns it has had before.
+    turns: i32,
     ws: Uuid,
     user: UserId,
     page: Uuid,
@@ -902,25 +989,44 @@ struct JobRow {
     kind: String,
     then_summarize: bool,
     transcript: Option<String>,
+    turns: i32,
 }
 
-/// Takes the oldest waiting job, or one a node dropped; first those of whoever had the fewest
-/// done lately, so one account's many meetings don't hold up everyone else's.
-async fn claim(state: &AppState) -> anyhow::Result<Option<Job>> {
+/// The jobs `j` that could run now: waiting, or dropped by a node, and of nobody who has one
+/// running.
+const READY: &str = "(j.state = 'queued' OR (j.state = 'running' AND j.locked_until < now()))
+     AND NOT EXISTS (SELECT 1 FROM meeting_jobs r
+                     WHERE r.user_id = j.user_id AND r.state = 'running' AND r.id <> j.id
+                       AND r.locked_until >= now())";
+
+/// Takes the oldest job of a lane that's ready; first those that had fewer turns, and those of
+/// whoever had the fewest done lately, so one account's many meetings don't hold up everyone else's.
+async fn claim(
+    state: &AppState,
+    lane: Lane,
+    runner: Uuid,
+    lock: Duration,
+) -> anyhow::Result<Option<Job>> {
     let mut tx = state.db().as_system().await?;
-    let row: Option<JobRow> = sqlx::query_as(
+    // One node at a time, so that two can't each take one of the same person's.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('drusite meeting jobs', 0))")
+        .execute(&mut *tx)
+        .await?;
+    let row: Option<JobRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT id, workspace_id, user_id, page_id, blob, name, mime, transcription, summaries,
              language, sealed, readable, notes, instructions, kind, then_summarize, transcript,
-             NOT EXISTS (SELECT 1 FROM meeting_recordings r
+             turns, NOT EXISTS (SELECT 1 FROM meeting_recordings r
                          WHERE r.job_id = j.id AND NOT r.among_files) AS among_files
          FROM meeting_jobs j
-         WHERE state = 'queued' OR (state = 'running' AND locked_until < now())
-         ORDER BY (SELECT count(*) FROM meeting_jobs d
-                   WHERE d.user_id = j.user_id AND d.state NOT IN ('queued', 'running')
-                     AND d.updated_at > now() - interval '1 hour'),
+         WHERE {READY} AND {}
+         ORDER BY turns,
+             (SELECT count(*) FROM meeting_jobs d
+              WHERE d.user_id = j.user_id AND d.state NOT IN ('queued', 'running')
+                AND d.updated_at > now() - interval '1 hour'),
              created_at
          LIMIT 1 FOR UPDATE SKIP LOCKED",
-    )
+        lane.jobs()
+    )))
     .fetch_optional(&mut *tx)
     .await?;
     let Some(row) = row else {
@@ -928,17 +1034,22 @@ async fn claim(state: &AppState) -> anyhow::Result<Option<Job>> {
     };
     let id = row.id;
     sqlx::query(
-        "UPDATE meeting_jobs SET state = 'running', updated_at = now(),
-             locked_until = now() + make_interval(mins => $2)
+        "UPDATE meeting_jobs SET state = 'running', runner = $3, updated_at = now(),
+             locked_until = now() + make_interval(secs => $2)
          WHERE id = $1",
     )
     .bind(id)
-    .bind(LOCK_MINUTES)
+    .bind(lock.as_secs_f64())
+    .bind(runner)
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
     Ok(Some(Job {
         id,
+        runner,
+        lock,
+        over: Arc::default(),
+        turns: row.turns,
         ws: row.workspace_id,
         user: UserId::from_uuid(row.user_id),
         page: row.page_id,
@@ -960,26 +1071,33 @@ async fn claim(state: &AppState) -> anyhow::Result<Option<Job>> {
     }))
 }
 
-async fn job_state(state: &AppState, id: Uuid) -> anyhow::Result<String> {
+/// Whether the job is still this node's to run: not stopped, and not taken up by another node, which
+/// happens when this one was cut off for longer than the lock.
+async fn still_ours(state: &AppState, job: &Job) -> anyhow::Result<bool> {
     let mut tx = state.db().as_system().await?;
-    let s: String = sqlx::query_scalar("SELECT state FROM meeting_jobs WHERE id = $1")
-        .bind(id)
-        .fetch_one(&mut *tx)
-        .await?;
+    let ours = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM meeting_jobs
+                        WHERE id = $1 AND state = 'running' AND runner = $2)",
+    )
+    .bind(job.id)
+    .bind(job.runner)
+    .fetch_one(&mut *tx)
+    .await?;
     tx.commit().await?;
-    Ok(s)
+    Ok(ours)
 }
 
-async fn finish_job(state: &AppState, id: Uuid, outcome: &str, error: Option<&str>) {
+async fn finish_job(state: &AppState, job: &Job, outcome: &str, error: Option<&str>) {
     let result = async {
         let mut tx = state.db().as_system().await?;
         sqlx::query(
             "UPDATE meeting_jobs SET state = $2, error = $3, updated_at = now(), locked_until = NULL
-             WHERE id = $1 AND state = 'running'",
+             WHERE id = $1 AND state = 'running' AND runner = $4",
         )
-        .bind(id)
+        .bind(job.id)
         .bind(outcome)
         .bind(error)
+        .bind(job.runner)
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
@@ -991,37 +1109,64 @@ async fn finish_job(state: &AppState, id: Uuid, outcome: &str, error: Option<&st
     }
 }
 
-/// Keeps a running job this node's, so that no other takes it up as dropped.
-async fn hold(state: &AppState, id: Uuid) -> anyhow::Result<()> {
+/// Puts jobs `runner` is running back to wait: `job`, whose turn is over, or all, when the server
+/// stops, so that another needn't wait for their locks to run out.
+async fn put_back(state: &AppState, runner: Uuid, job: Option<Uuid>) -> anyhow::Result<()> {
     let mut tx = state.db().as_system().await?;
     sqlx::query(
-        "UPDATE meeting_jobs SET locked_until = now() + make_interval(mins => $2)
-         WHERE id = $1 AND state = 'running'",
+        "UPDATE meeting_jobs SET state = 'queued', runner = NULL, locked_until = NULL,
+             turns = turns + CASE WHEN $2::uuid IS NULL THEN 0 ELSE 1 END, updated_at = now()
+         WHERE runner = $1 AND state = 'running' AND ($2 IS NULL OR id = $2)",
     )
-    .bind(id)
-    .bind(LOCK_MINUTES)
+    .bind(runner)
+    .bind(job)
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
     Ok(())
 }
 
-/// Waits until the job is stopped, or the server may no longer read what it was sent, holding it
-/// meanwhile: a summary can take longer than its lock. Says which, as [`run`] does.
+/// Keeps a running job this node's, so that no other takes it up as dropped.
+async fn hold(state: &AppState, job: &Job) -> anyhow::Result<()> {
+    let mut tx = state.db().as_system().await?;
+    sqlx::query(
+        "UPDATE meeting_jobs SET locked_until = now() + make_interval(secs => $2)
+         WHERE id = $1 AND state = 'running' AND runner = $3",
+    )
+    .bind(job.id)
+    .bind(job.lock.as_secs_f64())
+    .bind(job.runner)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// What [`run`] says of a job that was stopped, or taken up by another node; and of one whose turn
+/// is over.
+const STOPPED: &str = "stopped";
+const TURN_OVER: &str = "turn over";
+
+/// Waits until the job is stopped, its turn is over, or the server may no longer read what it was
+/// sent, holding it meanwhile: a summary can take longer than its lock. Says which, as [`run`] does.
 async fn stopped(state: &AppState, job: &Job) -> String {
-    let mut round = 0_u32;
+    let renew = job.lock / 5;
+    let mut held = tokio::time::Instant::now();
     loop {
-        tokio::time::sleep(Duration::from_secs(3)).await;
-        round = round.wrapping_add(1);
-        if round.is_multiple_of(60)
-            && let Err(error) = hold(state, job.id).await
-        {
-            tracing::warn!(error = format!("{error:#}"), "holding a meeting job");
+        tokio::select! {
+            () = tokio::time::sleep(CHECK.min(renew)) => {}
+            () = job.over.notified() => return TURN_OVER.to_owned(),
         }
-        match job_state(state, job.id).await {
-            Ok(s) if s == "running" => {}
-            Ok(_) => return "stopped".to_owned(),
-            Err(_) => {}
+        if held.elapsed() >= renew {
+            match hold(state, job).await {
+                Ok(()) => held = tokio::time::Instant::now(),
+                Err(error) => {
+                    tracing::warn!(error = format!("{error:#}"), "holding a meeting job");
+                }
+            }
+        }
+        if let Ok(false) = still_ours(state, job).await {
+            return STOPPED.to_owned();
         }
         if let Ok(Some(why)) = refused(state, job).await {
             return why;
@@ -1105,11 +1250,12 @@ async fn keep_part(
     .await?;
     sqlx::query(
         "UPDATE meeting_jobs SET updated_at = now(),
-             locked_until = now() + make_interval(mins => $2)
-         WHERE id = $1",
+             locked_until = now() + make_interval(secs => $2)
+         WHERE id = $1 AND state = 'running' AND runner = $3",
     )
     .bind(job.id)
-    .bind(LOCK_MINUTES)
+    .bind(job.lock.as_secs_f64())
+    .bind(job.runner)
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -1177,6 +1323,31 @@ async fn resolved(
     })
 }
 
+/// The recording of a job in a standard workspace, if the person may still have it now.
+async fn recording(state: &AppState, job: &Job) -> Result<Vec<u8>, String> {
+    let blob = crate::storage::BlobId::parse(&job.blob)
+        .ok_or_else(|| "The recording didn't arrive.".to_owned())?;
+    // Being encrypted since it was asked for: the server reads nothing of it any more.
+    if crate::access::is_encrypted(state, job.ws)
+        .await
+        .map_err(|e| format!("The recording couldn't be read: {e}"))?
+    {
+        return Err("The recording isn't on the server any more.".to_owned());
+    }
+    // Just after an update the server may still be going through the workspace's pages.
+    for _ in 0..60 {
+        match crate::attachments::read(state, For::Person(job.user), job.ws, &blob)
+            .await
+            .map_err(|e| format!("The recording couldn't be read: {e}"))?
+        {
+            Read::File(bytes) => return Ok(bytes.to_vec()),
+            Read::Missing => return Err("The recording isn't on the server any more.".to_owned()),
+            Read::Later => tokio::time::sleep(Duration::from_secs(2)).await,
+        }
+    }
+    Err(NOT_READY.to_owned())
+}
+
 /// Runs one job to the end: a recording transcribed (and summarised after, for apps before
 /// 0.7.4), or a meeting summarised; written into the page.
 async fn run(state: &AppState, job: &Job) -> Result<(), String> {
@@ -1202,10 +1373,7 @@ async fn run(state: &AppState, job: &Job) -> Result<(), String> {
                 .map(|b| b.to_vec())
                 .map_err(|e| format!("The recording couldn't be read: {e}"))?
         }
-        None => crate::attachments::read(state, job.user, job.ws, &job.blob)
-            .await
-            .map_err(|e| format!("The recording couldn't be read: {e}"))?
-            .ok_or_else(|| "The recording isn't on the server any more.".to_owned())?,
+        None => recording(state, job).await?,
     };
     let size = audio.len();
     // A sealed job keeps no parts: what it heard is kept nowhere but in its sealed result.
@@ -1577,44 +1745,187 @@ async fn audit_finish(state: &AppState, id: Option<Uuid>, outcome: &str) {
     }
 }
 
-/// Runs meeting jobs until the server stops. Every node runs one.
-pub fn spawn_worker(state: AppState) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
-        let mut swept: Option<tokio::time::Instant> = None;
-        loop {
-            if swept.is_none_or(|at| at.elapsed() >= SWEEP) {
-                swept = Some(tokio::time::Instant::now());
-                sweep_soon(&state);
+/// Runs a job this node has taken, and records how it ended.
+async fn run_to_end(state: &AppState, job: &Job) {
+    let outcome = run(state, job).await;
+    if matches!(&outcome, Err(e) if e == TURN_OVER) {
+        // It goes on later, from what it was sent and the parts that are done.
+        progress(state, job, "Waiting to transcribe").await;
+        if let Err(error) = put_back(state, job.runner, Some(job.id)).await {
+            tracing::warn!(error = format!("{error:#}"), "putting a meeting job back");
+        }
+        return;
+    }
+    // Another node has it: what it was sent is that one's to delete.
+    if matches!(still_ours(state, job).await, Ok(false)) && !is_over(state, job.id).await {
+        return;
+    }
+    // The readable copy goes before the job says it's over, so nobody sees a finished job whose
+    // readable recording or notes are still kept.
+    forget_readable(state, job).await;
+    match outcome {
+        Ok(()) => finish_job(state, job, "done", None).await,
+        Err(e) if e == STOPPED => {}
+        Err(e) => {
+            // The Status reads "Failed" from the words.
+            let e = if e.starts_with("Failed") {
+                e
+            } else {
+                format!("Failed: {e}")
+            };
+            progress(state, job, &e).await;
+            finish_job(state, job, "failed", Some(&e)).await;
+        }
+    }
+}
+
+/// Whether a job has ended, or was stopped.
+async fn is_over(state: &AppState, id: Uuid) -> bool {
+    let found = async {
+        let mut tx = state.db().as_system().await?;
+        let over: Option<bool> = sqlx::query_scalar(
+            "SELECT state NOT IN ('queued', 'running') FROM meeting_jobs WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        anyhow::Ok(over.unwrap_or(true))
+    };
+    found.await.unwrap_or(false)
+}
+
+/// Whether someone's job waits for a place in `lane`.
+async fn waiting(state: &AppState, lane: Lane) -> anyhow::Result<bool> {
+    let mut tx = state.db().as_system().await?;
+    let any = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT EXISTS (SELECT 1 FROM meeting_jobs j WHERE {READY} AND {})",
+        lane.jobs()
+    )))
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(any)
+}
+
+/// A job under way on this node.
+struct Running {
+    lane: Lane,
+    since: tokio::time::Instant,
+    /// How long it may take while others wait.
+    turn: Duration,
+    over: Arc<Notify>,
+}
+
+/// This node's meeting jobs.
+#[derive(Debug)]
+pub struct Worker {
+    state: AppState,
+    runner: Uuid,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Worker {
+    /// Stops at once, as a crash would: another node takes its jobs up when their locks run out.
+    pub fn abort(&self) {
+        self.task.abort();
+    }
+
+    /// Stops, and lets another node (or this one, started again) go on with its jobs now.
+    pub async fn stop(self) {
+        self.task.abort();
+        let _ = self.task.await;
+        if let Err(error) = put_back(&self.state, self.runner, None).await {
+            tracing::warn!(error = format!("{error:#}"), "putting meeting jobs back");
+        }
+    }
+}
+
+/// Runs meeting jobs until the server stops. Every node runs some.
+pub fn spawn_worker(state: AppState) -> Worker {
+    spawn_worker_with(state, Limits::default())
+}
+
+/// [`spawn_worker`], with other limits.
+pub fn spawn_worker_with(state: AppState, limits: Limits) -> Worker {
+    let runner = Uuid::now_v7();
+    Worker {
+        state: state.clone(),
+        runner,
+        task: tokio::spawn(work(state, limits, runner)),
+    }
+}
+
+async fn work(state: AppState, limits: Limits, runner: Uuid) {
+    let mut swept: Option<tokio::time::Instant> = None;
+    // Dropped with this task, which ends them.
+    let mut jobs = tokio::task::JoinSet::new();
+    let mut running: std::collections::HashMap<tokio::task::Id, Running> =
+        std::collections::HashMap::new();
+    loop {
+        if swept.is_none_or(|at| at.elapsed() >= SWEEP) {
+            swept = Some(tokio::time::Instant::now());
+            sweep_soon(&state);
+        }
+        let mut pause = Duration::from_secs(2);
+        for lane in Lane::ALL {
+            let taken = |running: &std::collections::HashMap<_, Running>| {
+                running.values().filter(|r| r.lane == lane).count()
+            };
+            let result = async {
+                while taken(&running) < limits.of(lane) {
+                    let Some(job) = claim(&state, lane, runner, limits.lock).await? else {
+                        return Ok(());
+                    };
+                    let over = Arc::clone(&job.over);
+                    let turn = limits.turn * (1 << job.turns.clamp(0, 6));
+                    let task = {
+                        let state = state.clone();
+                        jobs.spawn(async move { run_to_end(&state, &job).await })
+                    };
+                    let since = tokio::time::Instant::now();
+                    running.insert(
+                        task.id(),
+                        Running {
+                            lane,
+                            since,
+                            turn,
+                            over,
+                        },
+                    );
+                }
+                // Full: whoever has been at it longest makes room, once they've had their turn.
+                if lane == Lane::OwnRecording
+                    && let Some(longest) = running
+                        .values()
+                        .filter(|r| r.lane == lane && r.since.elapsed() >= r.turn)
+                        .min_by_key(|r| r.since)
+                    && waiting(&state, lane).await?
+                {
+                    longest.over.notify_one();
+                }
+                anyhow::Ok(())
             }
-            match claim(&state).await {
-                Ok(Some(job)) => {
-                    let outcome = run(&state, &job).await;
-                    // The readable copy goes before the job says it's over, so nobody sees a
-                    // finished job whose readable recording or notes are still kept.
-                    forget_readable(&state, &job).await;
-                    match outcome {
-                        Ok(()) => finish_job(&state, job.id, "done", None).await,
-                        Err(e) if e == "stopped" => {}
-                        Err(e) => {
-                            // The Status reads "Failed" from the words.
-                            let e = if e.starts_with("Failed") {
-                                e
-                            } else {
-                                format!("Failed: {e}")
-                            };
-                            progress(&state, &job, &e).await;
-                            finish_job(&state, job.id, "failed", Some(&e)).await;
-                        }
-                    }
-                }
-                Ok(None) => tokio::time::sleep(Duration::from_secs(2)).await,
-                Err(error) => {
-                    tracing::warn!(error = format!("{error:#}"), "taking a meeting job");
-                    tokio::time::sleep(Duration::from_secs(10)).await;
-                }
+            .await;
+            if let Err(error) = result {
+                tracing::warn!(error = format!("{error:#}"), "taking a meeting job");
+                pause = Duration::from_secs(10);
             }
         }
-    })
+        tokio::select! {
+            () = tokio::time::sleep(pause) => {}
+            Some(ended) = jobs.join_next_with_id() => {
+                let id = match ended {
+                    Ok((id, ())) => id,
+                    Err(error) => {
+                        tracing::error!(%error, "a meeting job broke off");
+                        error.id()
+                    }
+                };
+                running.remove(&id);
+            }
+        }
+    }
 }
 
 /// An audio attachment block for a recording.

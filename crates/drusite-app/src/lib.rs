@@ -874,6 +874,28 @@ async fn core(state: tauri::State<'_, AppState>, command: Command) -> Result<Res
             .await
             .map_err(internal)?
         }
+        Command::PageVersion {
+            page,
+            version,
+            compare,
+            window,
+        } => {
+            let core = Arc::clone(&ready.core);
+            // Going back in a long history takes a while: off the async threads, and without
+            // keeping the core from anything else. One at a time, as each has a copy of the page.
+            static READING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+            tauri::async_runtime::spawn_blocking(move || {
+                let _one = READING.lock().unwrap_or_else(|e| e.into_inner());
+                let past = core
+                    .lock()
+                    .map_err(|_| internal("the core crashed earlier; restart Drusite"))?
+                    .page_version(page, &version, compare.as_deref(), window)?;
+                let version = past.read()?;
+                Ok(Response::Version { version })
+            })
+            .await
+            .map_err(internal)?
+        }
         Command::CheckForUpdates { prereleases } => updates::check(prereleases).await,
         Command::InstallUpdate { version, .. } => updates::install(&state.handle, &version).await,
         Command::OpenReleaseLink { url } => updates::open_link(&state.handle, &url),

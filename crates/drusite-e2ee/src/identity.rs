@@ -31,6 +31,10 @@ pub enum Purpose {
     Entry = 1,
     DeviceCertificate = 2,
     KeyChange = 3,
+    /// What an approving device tells a new one ([`crate::sas::Statement`]).
+    DeviceApproval = 4,
+    /// The workspaces an agent token was made for ([`crate::token::Scope`]).
+    TokenScope = 5,
 }
 
 fn signed_message(purpose: Purpose, msg: &[u8]) -> Vec<u8> {

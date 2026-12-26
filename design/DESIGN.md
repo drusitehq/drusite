@@ -784,6 +784,7 @@ on `--bg-subtle`. The password form and "Page not found" are the server-page car
   (a 16 px initial on `--accent-soft-2` and a `--text-sm` line: "Created by You", "Sam · MacBook,
   iPhone", "You restored the version from …"). The selected row is `--bg-active`; a `bookmark`
   shows on hover (always on touch) to name it, accent when named.
+  50 at a time, newest first; **Show more** after them lists the next 50 and focuses the first.
 - **The version**: a 44 px head (its time and chip, Compare with current, Restore this version
   as a small primary button, disabled with a reason on the current one), then the page as it
   was: title, changed fields as old (struck, `--danger-soft`) then new (`--accent-soft`), and

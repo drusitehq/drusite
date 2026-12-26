@@ -768,10 +768,33 @@ impl Store {
         Ok(out)
     }
 
+    /// Who one writer of `doc` is, as [`Self::peers`] has it.
+    pub fn peer(&self, doc: &str, peer: u64) -> Result<Option<String>> {
+        let mut stmt = self
+            .conn
+            .prepare_cached("SELECT author FROM peers WHERE doc = ?1 AND peer = ?2")?;
+        Ok(stmt
+            .query_row(params![doc, peer.to_string()], |r| r.get(0))
+            .optional()?)
+    }
+
     /// Whether this device has written `doc` as `peer`.
     pub fn is_own_peer(&self, doc: &str, peer: u64) -> bool {
-        self.peers(doc)
-            .is_ok_and(|p| p.get(&peer).is_some_and(|author| author == "own"))
+        self.peer(doc, peer)
+            .is_ok_and(|author| author.is_some_and(|a| a == "own"))
+    }
+
+    /// Records that this device writes `doc` as `peer`, however it does (an import, the Markdown
+    /// folder): what it wrote is known from what others did.
+    fn own_writer(&mut self, doc: &str, peer: u64) -> Result<()> {
+        let known = self
+            .conn
+            .prepare_cached("SELECT 1 FROM peers WHERE doc = ?1 AND peer = ?2 AND author = 'own'")?
+            .exists(params![doc, peer.to_string()])?;
+        if !known {
+            self.set_peers(doc, &[(peer, "own".to_owned())])?;
+        }
+        Ok(())
     }
 
     /// Records who writers of `doc` are. An `own` peer stays own: the server can't rename it.
@@ -2153,6 +2176,7 @@ impl Store {
             DocKind::Page,
             &page.export_snapshot()?,
         )?;
+        self.own_writer(&page.id().to_string(), page.peer())?;
         Ok(SavePoint::created(page.version()))
     }
 
@@ -2177,6 +2201,10 @@ impl Store {
     /// nothing if nothing changed.
     pub fn save_page(&mut self, page: &Page, at: &mut SavePoint) -> Result<()> {
         let id = page.id().to_string();
+        // Only if it wrote something: most saves are of what came from elsewhere.
+        if page.version().get(&page.peer()).is_some_and(|n| *n > 0) {
+            self.own_writer(&id, page.peer())?;
+        }
         self.save(
             &id,
             at,

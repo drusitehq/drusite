@@ -518,6 +518,7 @@ pub async fn certificates_for(
             user: user.as_bytes().to_vec(),
             account_version: u32::try_from(version).unwrap_or_default(),
             certificate,
+            scope: Vec::new(),
         })
         .collect())
 }

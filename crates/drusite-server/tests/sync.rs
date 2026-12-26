@@ -710,6 +710,9 @@ async fn devices_learn_who_wrote_each_change() {
     let history = || match phone.handle(Command::PageHistory {
         page: notes,
         window: 3600,
+        before: None,
+        limit: None,
+        only_named: false,
     }) {
         Response::History { history } => history,
         other => panic!("{other:?}"),

@@ -11,13 +11,19 @@
 //!
 //! A version's ID is those two states, as encoded Loro version vectors, so it stays meaningful
 //! however history grows around it.
+//!
+//! The list comes in parts, the newest first ([`Core::page_history`]). A page can have a great many
+//! changes by a great many writers, and an ID has a number for each writer, so all of them at once
+//! would be more than any page is worth waiting for.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use drusite_crdt::history::{Change, Kind};
-use drusite_crdt::{Entry, NamedVersion, Page, VersionVector, Workspace, own_key, own_value_key};
+use drusite_crdt::history::{Change, Kind, version_after};
+use drusite_crdt::{
+    Entry, NamedVersion, Page, Past, PastEntry, VersionVector, Workspace, own_key, own_value_key,
+};
 use drusite_model::{Block, BlockId, BlockKind, PageId};
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -52,6 +58,16 @@ impl Author {
             you: true,
             agent: None,
         }
+    }
+
+    /// A writer as the store has them; `mine` is who this device acts as.
+    fn read(json: &str, mine: &Self) -> Option<Self> {
+        if json == "own" {
+            return Some(mine.clone());
+        }
+        let mut a: Self = serde_json::from_str(json).ok()?;
+        a.you = a.you || (a.email.is_some() && a.email == mine.email && a.agent.is_none());
+        Some(a)
     }
 
     fn someone_else() -> Self {
@@ -195,19 +211,28 @@ pub struct VersionShape {
     pub status: BlockStatus,
 }
 
-/// The list of versions, newest first.
+/// Part of the list of versions, newest first.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct History {
     pub versions: Vec<HistoryVersion>,
+    /// There are more, before the last of these.
+    pub earlier: bool,
 }
 
+/// How many versions are listed at once, unless asked otherwise, and at most.
+const LISTED: u32 = 50;
+const MOST_LISTED: u32 = 200;
+/// The list stops sooner once its IDs are this long together, in bytes.
+const MOST_IDS: usize = 1 << 20;
+
 /// One change of the timeline, and the state after it.
+#[derive(Clone, Copy)]
 struct Step {
-    change: Change,
     /// It's a change to the page's entry, in the document that lists the page.
     of_entry: bool,
-    /// After it: how many of the page's changes, and of the workspace's.
+    /// After it: how many of the page's changes, and of the workspace's. The last of the one or the
+    /// other is the change.
     page_n: usize,
     ws_n: usize,
 }
@@ -216,6 +241,8 @@ struct Step {
 struct Timeline {
     page_changes: Vec<Change>,
     ws_changes: Vec<Change>,
+    /// Those of the workspace's changes that are the page's entry's, in order.
+    entry: Vec<usize>,
     steps: Vec<Step>,
 }
 
@@ -237,78 +264,413 @@ impl Timeline {
         let (mut p, mut w) = (0, 0);
         let mut ws_n = first_ws;
         while p < page_changes.len() || w < entry.len() {
-            let take_page = match (page_changes.get(p), entry.get(w)) {
-                (Some(pc), Some(&wi)) => pc.time <= ws_changes[wi].time,
-                (Some(_), None) => true,
-                _ => false,
+            let of_entry = match (page_changes.get(p), entry.get(w)) {
+                (Some(pc), Some(&wi)) => pc.time > ws_changes[wi].time,
+                (Some(_), None) => false,
+                _ => true,
             };
-            if take_page {
-                p += 1;
-                steps.push(Step {
-                    change: page_changes[p - 1].clone(),
-                    of_entry: false,
-                    page_n: p,
-                    ws_n,
-                });
-            } else {
-                let wi = entry[w];
+            if of_entry {
+                ws_n = ws_n.max(entry[w] + 1);
                 w += 1;
-                ws_n = ws_n.max(wi + 1);
-                steps.push(Step {
-                    change: ws_changes[wi].clone(),
-                    of_entry: true,
-                    page_n: p,
-                    ws_n,
-                });
+            } else {
+                p += 1;
             }
+            steps.push(Step {
+                of_entry,
+                page_n: p,
+                ws_n,
+            });
         }
         Ok(Self {
             page_changes,
             ws_changes,
+            entry,
             steps,
         })
     }
+
+    fn change(&self, step: usize) -> &Change {
+        let s = self.steps[step];
+        if s.of_entry {
+            // Every step is one or the other's next.
+            &self.ws_changes[self.entry[step - s.page_n]]
+        } else {
+            &self.page_changes[s.page_n - 1]
+        }
+    }
+
+    /// Whether a step leaves the state as it was: its change was merged into one before it, and
+    /// belongs to that one's version.
+    fn unchanged(&self, step: usize) -> bool {
+        let state = |s: Step| (s.page_n, s.ws_n);
+        step > 0 && state(self.steps[step - 1]) == state(self.steps[step])
+    }
+
+    /// The first step whose state has all of a version, if any does. (Loro can merge a writer's
+    /// changes made in the same second, so a version may end within one.)
+    fn first_with(
+        &self,
+        places: &Places,
+        version: &(VersionVector, VersionVector),
+    ) -> Option<usize> {
+        let page_n = reach(&places.page, &self.page_changes, &version.0)?;
+        let ws_n = reach(&places.ws, &self.ws_changes, &version.1)?;
+        // Each has all of the one before it.
+        let step = self
+            .steps
+            .partition_point(|s| s.page_n < page_n || s.ws_n < ws_n);
+        (step < self.steps.len()).then_some(step)
+    }
 }
 
-/// The versions after more and more of a document's changes, each made from the one before: a long
-/// history isn't gone over again for every version in it.
-struct Running<'a> {
-    changes: &'a [Change],
-    count: usize,
-    version: VersionVector,
+/// Where each writer's changes are among a page's, and among the workspace's: in their own order.
+struct Places {
+    page: HashMap<u64, Vec<usize>>,
+    ws: HashMap<u64, Vec<usize>>,
 }
 
-impl<'a> Running<'a> {
-    fn new(changes: &'a [Change]) -> Self {
+impl Places {
+    fn of(timeline: &Timeline) -> Self {
+        let by_writer = |changes: &[Change]| {
+            let mut out: HashMap<u64, Vec<usize>> = HashMap::new();
+            for (i, c) in changes.iter().enumerate() {
+                out.entry(c.peer).or_default().push(i);
+            }
+            out
+        };
         Self {
-            changes,
-            count: 0,
-            version: VersionVector::new(),
+            page: by_writer(&timeline.page_changes),
+            ws: by_writer(&timeline.ws_changes),
+        }
+    }
+}
+
+/// How many of `changes`, from the first, it takes to have all of a version. `None` if it has what
+/// they don't.
+fn reach(
+    places: &HashMap<u64, Vec<usize>>,
+    changes: &[Change],
+    version: &VersionVector,
+) -> Option<usize> {
+    let mut n = 0;
+    for (peer, &end) in version.iter().filter(|(_, end)| **end > 0) {
+        let theirs = places.get(peer)?;
+        let at = theirs.partition_point(|&i| changes[i].end() < end);
+        n = n.max(theirs.get(at)? + 1);
+    }
+    Some(n)
+}
+
+/// Who made the changes, each kept once.
+struct Cast {
+    of_page: HashMap<u64, Author>,
+    of_entry: HashMap<u64, Author>,
+    /// Who someone is that nothing is known of.
+    unknown: Author,
+    all: Vec<Author>,
+    /// For each of `all`, a number that those who make one version together share.
+    who: Vec<usize>,
+    known: HashMap<(bool, u64, Option<bool>), usize>,
+    #[allow(clippy::type_complexity)]
+    keys: HashMap<(String, Option<String>), usize>,
+}
+
+impl Cast {
+    /// The author of a change, as their place in `all`.
+    fn of(&mut self, change: &Change, of_entry: bool) -> usize {
+        let local = match change.kind() {
+            Kind::Agent(name) => Some(name == "local"),
+            _ => None,
+        };
+        let key = (of_entry, change.peer, local);
+        if let Some(&n) = self.known.get(&key) {
+            return n;
+        }
+        let authors = if of_entry {
+            &self.of_entry
+        } else {
+            &self.of_page
+        };
+        let mut a = authors.get(&change.peer).unwrap_or(&self.unknown).clone();
+        if let (Some(local), None) = (local, &a.agent) {
+            let name = if local {
+                "An agent on this device"
+            } else {
+                "An agent"
+            };
+            a.agent = Some(name.to_owned());
+        }
+        let next = self.keys.len();
+        self.who.push(*self.keys.entry(a.key()).or_insert(next));
+        self.all.push(a);
+        self.known.insert(key, self.all.len() - 1);
+        self.all.len() - 1
+    }
+}
+
+/// A version as it's put together, step by step.
+struct Run {
+    /// Its first change's author, as in [`Cast`]; none for changes before history was recorded.
+    author: Option<usize>,
+    kind: VersionKind,
+    time: i64,
+    changes: u32,
+}
+
+impl Run {
+    fn of(timeline: &Timeline, cast: &mut Cast, step: usize) -> Self {
+        let change = timeline.change(step);
+        let earlier = change.time == 0;
+        Self {
+            author: (!earlier).then(|| cast.of(change, timeline.steps[step].of_entry)),
+            kind: if earlier {
+                VersionKind::Earlier
+            } else {
+                version_kind(&change.kind())
+            },
+            time: change.time,
+            changes: 1,
         }
     }
 
-    /// The version after the first `count` changes, which is at least as many as last time.
-    fn after(&mut self, count: usize) -> VersionVector {
-        let count = count.min(self.changes.len());
-        for c in self.changes.get(self.count..count).unwrap_or_default() {
-            let end = self.version.get(&c.peer).copied().unwrap_or(0);
-            self.version.insert(c.peer, end.max(c.end()));
+    /// Takes in the change that's `next` as part of the version, if it is.
+    fn take(&mut self, next: &Self, cast: &Cast, window: u32) -> bool {
+        let who = |r: &Self| r.author.map(|a| cast.who[a]);
+        let same_kind = std::mem::discriminant(&self.kind) == std::mem::discriminant(&next.kind);
+        let close = next.kind == VersionKind::Earlier
+            || (window > 0 && next.time.saturating_sub(self.time) <= i64::from(window));
+        let takes = who(self) == who(next) && same_kind && close;
+        if takes {
+            self.changes += 1;
+            self.time = self.time.max(next.time);
         }
-        self.count = self.count.max(count);
-        self.version.clone()
+        takes
     }
+}
+
+/// A page's versions, grouped, of which parts are listed: kept while someone goes through them, so
+/// that a long history isn't gone over again for each part.
+pub(crate) struct Listing {
+    page: PageId,
+    window: u32,
+    timeline: Timeline,
+    cast: Cast,
+    /// The last step of each version.
+    last: Vec<usize>,
+    /// The named ones.
+    names: BTreeMap<usize, VersionName>,
+    /// The version last looked at, and its state: those before it are found by going back.
+    at: usize,
+    state: (VersionVector, VersionVector),
+    /// The state after the last.
+    full: (VersionVector, VersionVector),
+    /// The last version listed, by its ID.
+    listed: Option<(String, usize)>,
+}
+
+impl Listing {
+    fn group(page: PageId, window: u32, timeline: Timeline, mut cast: Cast) -> Self {
+        let mut last: Vec<usize> = Vec::new();
+        let mut run: Option<Run> = None;
+        for step in 0..timeline.steps.len() {
+            if let (Some(run), Some(end)) = (&mut run, last.last_mut())
+                && (timeline.unchanged(step)
+                    || run.take(&Run::of(&timeline, &mut cast, step), &cast, window))
+            {
+                *end = step;
+                continue;
+            }
+            run = Some(Run::of(&timeline, &mut cast, step));
+            last.push(step);
+        }
+        let all = timeline.steps.last().map_or((0, 0), |s| (s.page_n, s.ws_n));
+        let state = (
+            version_after(&timeline.page_changes, all.0),
+            version_after(&timeline.ws_changes, all.1),
+        );
+        Self {
+            page,
+            window,
+            cast,
+            at: last.len().saturating_sub(1),
+            last,
+            names: BTreeMap::new(),
+            full: state.clone(),
+            state,
+            listed: None,
+            timeline,
+        }
+    }
+
+    /// Puts each name on the first version that holds all of what was named; of two on one, the
+    /// first given.
+    fn name(&mut self, named: Vec<NamedVersion>) {
+        if named.is_empty() {
+            return;
+        }
+        let places = Places::of(&self.timeline);
+        for v in named.into_iter().rev() {
+            let version = decode_id(&v.version).ok();
+            if let Some(n) = version.and_then(|v| self.version_with(&places, &v)) {
+                let (name, by) = (v.name, v.by);
+                self.names.insert(n, VersionName { name, by });
+            }
+        }
+    }
+
+    /// The first version that holds all of a state.
+    fn version_with(
+        &self,
+        places: &Places,
+        state: &(VersionVector, VersionVector),
+    ) -> Option<usize> {
+        let step = self.timeline.first_with(places, state)?;
+        Some(self.last.partition_point(|&last| last < step))
+    }
+
+    /// Where the version with this ID is.
+    fn find(&self, id: &str) -> Result<usize, ApiError> {
+        if let Some((listed, n)) = &self.listed
+            && listed == id
+        {
+            return Ok(*n);
+        }
+        let state = decode_id(id)?;
+        self.version_with(&Places::of(&self.timeline), &state)
+            .ok_or_else(not_a_version)
+    }
+
+    /// The state after version `n`.
+    fn state(&mut self, n: usize) -> &(VersionVector, VersionVector) {
+        if n > self.at {
+            self.at = self.last.len() - 1;
+            self.state = self.full.clone();
+        }
+        let steps = &self.timeline.steps;
+        let (from, to) = (steps[self.last[self.at]], steps[self.last[n]]);
+        let back = |version: &mut VersionVector, changes: &[Change]| {
+            for c in changes.iter().rev() {
+                if c.start == 0 {
+                    version.remove(&c.peer);
+                } else {
+                    version.insert(c.peer, c.start);
+                }
+            }
+        };
+        let (page, ws) = &mut self.state;
+        back(page, &self.timeline.page_changes[to.page_n..from.page_n]);
+        back(ws, &self.timeline.ws_changes[to.ws_n..from.ws_n]);
+        self.at = n;
+        &self.state
+    }
+
+    /// Version `n` as the list shows it.
+    fn version(&mut self, n: usize) -> HistoryVersion {
+        let first = n.checked_sub(1).map_or(0, |before| self.last[before] + 1);
+        let mut run = Run::of(&self.timeline, &mut self.cast, first);
+        let mut devices: Vec<String> = Vec::new();
+        let mut seen = HashSet::new();
+        for step in first..=self.last[n] {
+            let next = Run::of(&self.timeline, &mut self.cast, step);
+            if step > first {
+                if self.timeline.unchanged(step) {
+                    continue;
+                }
+                run.take(&next, &self.cast, self.window);
+            }
+            if let Some(a) = next.author.filter(|a| seen.insert(*a))
+                && let Some(d) = &self.cast.all[a].device
+                && !devices.contains(d)
+            {
+                devices.push(d.clone());
+            }
+        }
+        if devices.len() < 2 && devices.iter().all(|d| d == "This device") {
+            devices.clear();
+        }
+        let (page, ws) = self.state(n);
+        HistoryVersion {
+            id: encode_id(page, ws),
+            at: run.time as f64,
+            author: run.author.map(|a| self.cast.all[a].clone()),
+            devices,
+            kind: if n == 0 && run.kind == VersionKind::Edit {
+                VersionKind::Created
+            } else {
+                run.kind
+            },
+            named: self.names.get(&n).cloned(),
+            current: n + 1 == self.last.len(),
+            changes: run.changes,
+        }
+    }
+
+    /// The next versions before `n`, newest first, and whether there are more.
+    fn before(&mut self, mut n: usize, limit: u32, only_named: bool) -> History {
+        let mut versions = Vec::new();
+        let mut long = 0;
+        let next = |names: &BTreeMap<usize, VersionName>, n: usize| {
+            if only_named {
+                names.range(..n).next_back().map(|(&n, _)| n)
+            } else {
+                n.checked_sub(1)
+            }
+        };
+        while versions.len() < limit as usize
+            && long < MOST_IDS
+            && let Some(before) = next(&self.names, n)
+        {
+            n = before;
+            let version = self.version(n);
+            long += version.id.len();
+            self.listed = Some((version.id.clone(), n));
+            versions.push(version);
+        }
+        History {
+            versions,
+            earlier: next(&self.names, n).is_some(),
+        }
+    }
+}
+
+fn not_a_version() -> ApiError {
+    ApiError::new(ErrorCode::Invalid, "That isn't a version of this page.")
+}
+
+/// A version vector's bytes, as Loro writes them but with the writers in order, so that a version
+/// has the same ID however it was arrived at.
+fn encode_version(version: &VersionVector) -> Vec<u8> {
+    fn number(out: &mut Vec<u8>, mut n: u64) {
+        while n >= 0x80 {
+            out.push((n as u8 & 0x7f) | 0x80);
+            n >>= 7;
+        }
+        out.push(n as u8);
+    }
+    let writers: BTreeMap<u64, i32> = version.iter().map(|(&peer, &end)| (peer, end)).collect();
+    let mut out = Vec::with_capacity(writers.len() * 12 + 4);
+    number(&mut out, writers.len() as u64);
+    for (peer, end) in writers {
+        number(&mut out, peer);
+        // Signed numbers are written with the sign last.
+        number(
+            &mut out,
+            u64::from(((end << 1) ^ (end >> 31)).cast_unsigned()),
+        );
+    }
+    out
 }
 
 pub(crate) fn encode_id(page: &VersionVector, ws: &VersionVector) -> String {
     format!(
         "{}.{}",
-        URL_SAFE_NO_PAD.encode(page.encode()),
-        URL_SAFE_NO_PAD.encode(ws.encode())
+        URL_SAFE_NO_PAD.encode(encode_version(page)),
+        URL_SAFE_NO_PAD.encode(encode_version(ws))
     )
 }
 
 pub(crate) fn decode_id(id: &str) -> Result<(VersionVector, VersionVector), ApiError> {
-    let bad = || ApiError::new(ErrorCode::Invalid, "That isn't a version of this page.");
+    let bad = not_a_version;
     let (p, w) = id.split_once('.').ok_or_else(bad)?;
     let p = URL_SAFE_NO_PAD.decode(p).map_err(|_| bad())?;
     let w = URL_SAFE_NO_PAD.decode(w).map_err(|_| bad())?;
@@ -352,35 +714,68 @@ impl Core {
         let _ = self.store.set_peers(doc, &[(peer, "own".to_owned())]);
     }
 
-    /// Who each writer of these documents is, as far as this device knows. A writer's number is
-    /// theirs in one document only: where two have it, the first document's counts.
-    pub(crate) fn authors(&self, docs: &[String]) -> HashMap<u64, Author> {
+    /// Who each writer of a document is, as far as this device knows. A writer's number is theirs
+    /// in that document only.
+    pub(crate) fn authors(&self, doc: &str) -> HashMap<u64, Author> {
         let mine = Author::this_device(self);
-        let mut out = HashMap::new();
-        for doc in docs {
-            for (peer, json) in self.store.peers(doc).unwrap_or_default() {
-                let author = if json == "own" {
-                    mine.clone()
-                } else {
-                    match serde_json::from_str::<Author>(&json) {
-                        Ok(mut a) => {
-                            a.you = a.you
-                                || (a.email.is_some()
-                                    && a.email == mine.email
-                                    && a.agent.is_none());
-                            a
-                        }
-                        Err(_) => continue,
-                    }
-                };
-                out.entry(peer).or_insert(author);
-            }
-        }
-        out
+        let peers = self.store.peers(doc).unwrap_or_default().into_iter();
+        peers
+            .filter_map(|(peer, json)| Some((peer, Author::read(&json, &mine)?)))
+            .collect()
     }
 
-    /// The page's versions, newest first, grouped by `window` seconds (0: every change).
-    pub(crate) fn page_history(&mut self, id: PageId, window: u32) -> Result<History, ApiError> {
+    /// Who one writer of a document is, if this device knows.
+    pub(crate) fn author(&self, doc: &str, peer: u64) -> Option<Author> {
+        let json = self.store.peer(doc, peer).ok()??;
+        Author::read(&json, &Author::this_device(self))
+    }
+
+    /// The page's versions, newest first, grouped by `window` seconds (0: every change): the
+    /// newest, or those before the version `before`, up to `limit`, and only the named ones if
+    /// asked. [`History::earlier`] says whether there are more.
+    pub(crate) fn page_history(
+        &mut self,
+        id: PageId,
+        window: u32,
+        before: Option<&str>,
+        limit: Option<u32>,
+        only_named: bool,
+    ) -> Result<History, ApiError> {
+        let limit = limit.unwrap_or(LISTED).clamp(1, MOST_LISTED);
+        let (mut listing, from) = match before {
+            Some(version) => self.listed_at(id, window, version)?,
+            None => {
+                let listing = self.read_listing(id, window)?;
+                let all = listing.last.len();
+                (listing, all)
+            }
+        };
+        let history = listing.before(from, limit, only_named);
+        self.listing = Some(listing);
+        Ok(history)
+    }
+
+    /// The page's versions, and where the one with this ID is among them: as they were last read,
+    /// if it's one of those, since whoever asks is going through that list.
+    fn listed_at(
+        &mut self,
+        id: PageId,
+        window: u32,
+        version: &str,
+    ) -> Result<(Listing, usize), ApiError> {
+        if let Some(l) = self.listing.take()
+            && l.page == id
+            && l.window == window
+            && let Ok(n) = l.find(version)
+        {
+            return Ok((l, n));
+        }
+        let listing = self.read_listing(id, window)?;
+        let n = listing.find(version)?;
+        Ok((listing, n))
+    }
+
+    fn read_listing(&mut self, id: PageId, window: u32) -> Result<Listing, ApiError> {
         // The document that lists the page: the workspace's, or its restricted tree's.
         let entry_doc = self
             .workspace
@@ -388,231 +783,74 @@ impl Core {
             .unwrap_or_else(|| self.workspace.id())
             .to_string();
         let signed_out = self.store.account().ok().flatten().is_none() && self.me().is_none();
-        let of_page = self.authors(&[id.to_string()]);
-        let of_entry = self.authors(&[entry_doc]);
+        let cast = Cast {
+            of_page: self.authors(&id.to_string()),
+            of_entry: self.authors(&entry_doc),
+            unknown: if signed_out {
+                Author::this_device(self)
+            } else {
+                Author::someone_else()
+            },
+            all: Vec::new(),
+            who: Vec::new(),
+            known: HashMap::new(),
+            keys: HashMap::new(),
+        };
         let named = self.workspace.named_versions(id)?;
-        let this = Author::this_device(self);
         self.with_page(id, |core, page| {
             let timeline = Timeline::read(page, &core.workspace, id)?;
-            let author_of = |s: &Step| -> Author {
-                let authors = if s.of_entry { &of_entry } else { &of_page };
-                match authors.get(&s.change.peer) {
-                    Some(a) => a.clone(),
-                    None if signed_out => this.clone(),
-                    None => Author::someone_else(),
-                }
-            };
-            // Group the steps into versions.
-            struct Group {
-                last: usize,
-                author: Option<Author>,
-                devices: Vec<String>,
-                kind: VersionKind,
-                changes: u32,
-                time: i64,
-            }
-            let mut groups: Vec<Group> = Vec::new();
-            for (i, step) in timeline.steps.iter().enumerate() {
-                let c = &step.change;
-                let earlier = c.time == 0;
-                let mut author = (!earlier).then(|| author_of(step));
-                let mut kind = if earlier {
-                    VersionKind::Earlier
-                } else {
-                    version_kind(&c.kind())
-                };
-                if let (Some(a), Kind::Agent(name)) = (author.as_mut(), c.kind()) {
-                    if a.agent.is_none() {
-                        a.agent = Some(if name == "local" {
-                            "An agent on this device".to_owned()
-                        } else {
-                            "An agent".to_owned()
-                        });
-                    }
-                    kind = VersionKind::Agent;
-                }
-                let device = author.as_ref().and_then(|a| a.device.clone());
-                // A step that leaves the state as it was (its change was merged into one before
-                // it) belongs to the version before.
-                let unchanged = i > 0
-                    && timeline.steps[i - 1].page_n == step.page_n
-                    && timeline.steps[i - 1].ws_n == step.ws_n;
-                if unchanged && let Some(g) = groups.last_mut() {
-                    g.last = i;
-                    continue;
-                }
-                if let Some(g) = groups.last_mut() {
-                    let same_who =
-                        g.author.as_ref().map(Author::key) == author.as_ref().map(Author::key);
-                    let same_kind =
-                        std::mem::discriminant(&g.kind) == std::mem::discriminant(&kind);
-                    let close = earlier || (window > 0 && c.time - g.time <= i64::from(window));
-                    if same_who && same_kind && close {
-                        g.last = i;
-                        g.changes += 1;
-                        g.time = g.time.max(c.time);
-                        if let Some(d) = device
-                            && !g.devices.contains(&d)
-                        {
-                            g.devices.push(d);
-                        }
-                        continue;
-                    }
-                }
-                groups.push(Group {
-                    last: i,
-                    author,
-                    devices: device.into_iter().collect(),
-                    kind,
-                    changes: 1,
-                    time: c.time,
-                });
-            }
-            // A named version goes on the first version that holds all of it. (Loro can merge
-            // a writer's changes made in the same second, so a boundary may move by that much.)
-            let mut page_at = Running::new(&timeline.page_changes);
-            let mut ws_at = Running::new(&timeline.ws_changes);
-            let states: Vec<(VersionVector, VersionVector)> = groups
-                .iter()
-                .map(|g| {
-                    let step = &timeline.steps[g.last];
-                    (page_at.after(step.page_n), ws_at.after(step.ws_n))
-                })
-                .collect();
-            let mut names: HashMap<usize, VersionName> = HashMap::new();
-            for v in named.iter().rev() {
-                let Ok((p, w)) = decode_id(&v.version) else {
-                    continue;
-                };
-                // Each holds all of the one before it.
-                let n =
-                    states.partition_point(|(sp, sw)| !(sp.includes_vv(&p) && sw.includes_vv(&w)));
-                if n < states.len() {
-                    names.insert(
-                        n,
-                        VersionName {
-                            name: v.name.clone(),
-                            by: v.by.clone(),
-                        },
-                    );
-                }
-            }
-            let total = groups.len();
-            let mut versions: Vec<HistoryVersion> = groups
-                .into_iter()
-                .enumerate()
-                .map(|(n, g)| {
-                    let id = encode_id(&states[n].0, &states[n].1);
-                    let kind = if n == 0 && matches!(g.kind, VersionKind::Edit) {
-                        VersionKind::Created
-                    } else {
-                        g.kind
-                    };
-                    let devices =
-                        if g.devices.len() > 1 || g.devices.iter().any(|d| d != "This device") {
-                            g.devices
-                        } else {
-                            Vec::new()
-                        };
-                    HistoryVersion {
-                        named: names.remove(&n),
-                        id,
-                        at: g.time as f64,
-                        author: g.author,
-                        devices,
-                        kind,
-                        current: n + 1 == total,
-                        changes: g.changes,
-                    }
-                })
-                .collect();
-            versions.reverse();
-            Ok(History { versions })
+            let mut listing = Listing::group(id, window, timeline, cast);
+            listing.name(named);
+            Ok(listing)
         })
     }
 
-    /// Version `version` of the page, compared with `compare` (by default, the version before
-    /// it in `window`'s grouping; the page's first version is compared with nothing).
-    pub(crate) fn page_version(
+    /// Version `version` of the page, compared with `compare`, or with the one before it in the
+    /// list grouped by `window`. With neither, or as the page's first version, it's compared with
+    /// nothing. What this gives still has to be read ([`PastVersion::read`]).
+    pub fn page_version(
         &mut self,
         id: PageId,
         version: &str,
         compare: Option<&str>,
-    ) -> Result<VersionView, ApiError> {
+        window: Option<u32>,
+    ) -> Result<PastVersion, ApiError> {
         let (pv, wv) = decode_id(version)?;
-        let base = match compare {
-            Some(c) => Some(decode_id(c)?),
-            None => None,
+        let base = match (compare, window) {
+            (Some(c), _) => Some(decode_id(c)?),
+            (None, Some(window)) => {
+                let (mut listing, n) = self.listed_at(id, window, version)?;
+                let before = n.checked_sub(1).map(|n| listing.state(n).clone());
+                self.listing = Some(listing);
+                before
+            }
+            (None, None) => None,
         };
         let names = self.field_names(id);
-        self.with_page(id, |core, page| {
-            let at_page = page.fork_at(&pv)?;
-            let canvas = at_page.is_canvas();
-            let blocks = at_page.blocks()?;
-            let shapes_now = if canvas {
-                at_page.shapes()?
-            } else {
-                Vec::new()
-            };
-            let entry = core.workspace.entry_at(id, &wv)?.unwrap_or_else(|| Entry {
-                title: String::new(),
-                keys: BTreeMap::new(),
-            });
-            let (old_blocks, old_shapes, old_entry) = match &base {
-                Some((bp, bw)) => {
-                    let old = page.fork_at(bp)?;
-                    let shapes = if canvas { old.shapes()? } else { Vec::new() };
-                    (old.blocks()?, shapes, core.workspace.entry_at(id, bw)?)
-                }
-                None => (Vec::new(), Vec::new(), None),
-            };
-            // A canvas's text is shown in its shapes, not as blocks.
-            let blocks = if canvas {
-                Vec::new()
-            } else {
-                diff_blocks(&old_blocks, &blocks, base.is_some())
-            };
-            let shapes = diff_shapes(&old_shapes, shapes_now, base.is_some());
-            let old_title = old_entry
-                .as_ref()
-                .map(|e| e.title.clone())
-                .filter(|t| *t != entry.title);
-            let fields = old_entry
-                .as_ref()
-                .map(|old| diff_fields(old, &entry, &names))
-                .unwrap_or_default();
-            let changes = blocks
-                .iter()
-                .filter(|b| b.status != BlockStatus::Same)
-                .count()
-                + shapes
-                    .iter()
-                    .filter(|s| s.status != BlockStatus::Same)
-                    .count()
-                + fields.len()
-                + usize::from(old_title.is_some());
-            Ok(VersionView {
-                id: version.to_owned(),
-                title: entry.title,
-                old_title,
-                fields,
-                blocks,
-                shapes,
-                changes: u32::try_from(changes).unwrap_or(u32::MAX),
-            })
+        let entry = self.workspace.past_entry(id)?;
+        Ok(PastVersion {
+            id: version.to_owned(),
+            page: self.with_page(id, |_, page| Ok(page.past()?))?,
+            entry,
+            names,
+            state: (pv, wv),
+            base,
         })
     }
 
     /// Puts the page back to `version`, as a new edit, and saves it.
-    pub(crate) fn restore_version(
-        &mut self,
-        id: PageId,
-        version: &str,
-        made: i64,
-    ) -> Result<(), ApiError> {
+    pub(crate) fn restore_version(&mut self, id: PageId, version: &str) -> Result<(), ApiError> {
         let (pv, wv) = decode_id(version)?;
+        let old = self.workspace.past_entry(id)?.at(&wv)?;
+        let state = (pv, wv);
+        // When it was made: with the last of its changes.
+        let made = self.with_page(id, |core, page| {
+            let timeline = Timeline::read(page, &core.workspace, id)?;
+            let last = timeline.first_with(&Places::of(&timeline), &state);
+            Ok(last.map_or(0, |step| timeline.change(step).time))
+        })?;
         let kind = Kind::Restore(made);
-        let old = self.workspace.entry_at(id, &wv)?;
+        let pv = state.0;
         // The page's text.
         let doc = id.to_string();
         if let Some(open) = self.open.get_mut(&id) {
@@ -653,7 +891,7 @@ impl Core {
         version: &str,
         name: Option<String>,
     ) -> Result<(), ApiError> {
-        decode_id(version)?;
+        let of = decode_id(version)?;
         // The key is short and stable: a hash of the version's ID.
         let key = format!("{:016x}", fnv(version.as_bytes()));
         let named = match name.map(|n| n.trim().chars().take(80).collect::<String>()) {
@@ -669,6 +907,12 @@ impl Core {
             }),
             _ => None,
         };
+        // An ID from before 0.14.1 can have another order, and so another key, for the same version.
+        for v in self.workspace.named_versions(id)? {
+            if v.id != key && decode_id(&v.version).is_ok_and(|v| v == of) {
+                self.workspace.name_version(id, &v.id, None)?;
+            }
+        }
         self.workspace.name_version(id, &key, named.as_ref())?;
         self.save_workspace()
     }
@@ -713,6 +957,70 @@ impl Core {
             title: self.workspace.title(id)?,
             blocks: open.page.blocks()?,
             shapes: open.page.shapes()?,
+        })
+    }
+}
+
+/// A version that's to be read: copies of the page and of the document that lists it, so that going
+/// back in a long history holds up nothing else in the core.
+#[derive(Debug)]
+pub struct PastVersion {
+    id: String,
+    page: Past,
+    entry: PastEntry,
+    names: HashMap<String, String>,
+    state: (VersionVector, VersionVector),
+    base: Option<(VersionVector, VersionVector)>,
+}
+
+impl PastVersion {
+    /// The version as it looked, with its changes.
+    pub fn read(mut self) -> Result<VersionView, ApiError> {
+        let mut at = |(page, ws): &(VersionVector, VersionVector)| {
+            self.page.go_to(page)?;
+            let then = self.page.page();
+            let shapes = then.is_canvas().then(|| then.shapes()).transpose()?;
+            Ok::<_, ApiError>((then.blocks()?, shapes, self.entry.at(ws)?))
+        };
+        let (blocks, shapes, entry) = at(&self.state)?;
+        let entry = entry.unwrap_or_else(|| Entry {
+            title: String::new(),
+            keys: BTreeMap::new(),
+        });
+        let compared = self.base.is_some();
+        let (old_blocks, old_shapes, old_entry) = match &self.base {
+            Some(base) => at(base)?,
+            None => (Vec::new(), None, None),
+        };
+        // A canvas's text is shown in its shapes, not as blocks.
+        let (blocks, shapes) = match shapes {
+            Some(shapes) => {
+                let old = old_shapes.unwrap_or_default();
+                (Vec::new(), diff_shapes(&old, shapes, compared))
+            }
+            None => (diff_blocks(&old_blocks, &blocks, compared), Vec::new()),
+        };
+        let old_title = old_entry
+            .as_ref()
+            .map(|e| e.title.clone())
+            .filter(|t| *t != entry.title);
+        let fields = old_entry
+            .as_ref()
+            .map(|old| diff_fields(old, &entry, &self.names))
+            .unwrap_or_default();
+        let changed = |s: BlockStatus| s != BlockStatus::Same;
+        let changes = blocks.iter().filter(|b| changed(b.status)).count()
+            + shapes.iter().filter(|s| changed(s.status)).count()
+            + fields.len()
+            + usize::from(old_title.is_some());
+        Ok(VersionView {
+            id: self.id,
+            title: entry.title,
+            old_title,
+            fields,
+            blocks,
+            shapes,
+            changes: u32::try_from(changes).unwrap_or(u32::MAX),
         })
     }
 }
@@ -1095,40 +1403,13 @@ mod tests {
         }
     }
 
-    /// Going on from the version before gives the same as counting from the start.
-    #[test]
-    fn running_versions_are_the_versions_after_each_change() {
-        let changes: Vec<Change> = (0_i32..60)
-            .map(|i| Change {
-                peer: u64::from((i % 3).unsigned_abs()),
-                start: i / 3 * 5,
-                len: 5,
-                lamport: 0,
-                time: 0,
-                message: None,
-            })
-            .collect();
-        let mut running = Running::new(&changes);
-        for n in [0, 1, 1, 4, 30, 59, 60, 90] {
-            assert_eq!(
-                running.after(n),
-                drusite_crdt::history::version_after(&changes, n)
-            );
-        }
-    }
-
     /// A writer's number belongs to a person in one document only: someone who takes it in a page
     /// doesn't pass for whoever has it in the workspace, nor the other way round.
     #[test]
     fn a_writers_number_in_one_document_names_nobody_in_another() {
         use crate::api::{Command, Response};
         let dir = tempfile::tempdir().unwrap();
-        let mut core = crate::Core::open(
-            dir.path(),
-            &crate::StoreKey::generate().unwrap(),
-            Box::new(|_| {}),
-        )
-        .unwrap();
+        let mut core = empty_core(&dir);
         let Response::PageCreated { page } = core
             .handle(Command::CreatePage {
                 parent: None,
@@ -1140,11 +1421,15 @@ mod tests {
             panic!()
         };
         // Mallory edits the page as the number Vic writes the workspace as.
-        let (mut theirs, mut at) = core.store.load_page(page.id).unwrap();
+        let (mut theirs, _) = core.store.load_page(page.id).unwrap();
         let peer = theirs.peer();
-        let block = theirs.order()[0];
+        let (block, before) = (theirs.order()[0], theirs.version());
         theirs.insert_text(block, 0, "hello").unwrap();
-        core.store.save_page(&theirs, &mut at).unwrap();
+        // It comes here as any change of someone else's does.
+        let (mut here, mut at) = core.store.load_page(page.id).unwrap();
+        here.import(&theirs.export_updates(&before).unwrap())
+            .unwrap();
+        core.store.save_page(&here, &mut at).unwrap();
         let ws = core.workspace.id().to_string();
         let doc = page.id.to_string();
         let author = |name: &str| {
@@ -1155,7 +1440,7 @@ mod tests {
             .unwrap();
         core.store.set_peers(&ws, &[(peer, author("Vic"))]).unwrap();
         let names: Vec<String> = core
-            .page_history(page.id, 0)
+            .page_history(page.id, 0, None, None, false)
             .unwrap()
             .versions
             .into_iter()
@@ -1163,8 +1448,145 @@ mod tests {
             .collect();
         assert!(names.iter().any(|n| n == "Mallory"), "{names:?}");
         assert!(!names.iter().any(|n| n == "Vic"), "{names:?}");
-        let both = core.authors(&[doc, ws]);
-        assert_eq!(both[&peer].name, "Mallory");
+        assert_eq!(core.author(&doc, peer).unwrap().name, "Mallory");
+        assert_eq!(core.author(&ws, peer).unwrap().name, "Vic");
+    }
+
+    /// A page with `n` changes, each by a writer of its own if `apart`, as someone could send it.
+    fn crafted(core: &mut crate::Core, n: usize, apart: bool) -> PageId {
+        use crate::api::{Command, Response};
+        let command = Command::CreatePage {
+            parent: None,
+            title: "Plans".into(),
+            placed: false,
+        };
+        let Response::PageCreated { page } = core.handle(command).unwrap() else {
+            panic!()
+        };
+        let (mut theirs, mut at) = core.store.load_page(page.id).unwrap();
+        let doc = loro::LoroDoc::new();
+        doc.set_change_merge_interval(-1);
+        doc.import(&theirs.export_snapshot().unwrap()).unwrap();
+        let before = doc.oplog_vv();
+        let text = doc.get_text("body");
+        for i in 0..n {
+            if apart {
+                doc.set_peer_id(1000 + i as u64 * 7919).unwrap();
+            }
+            text.insert(1, "x").unwrap();
+            doc.set_next_commit_timestamp(1_900_000_000 + i as i64 * 1000);
+            doc.commit();
+        }
+        let updates = doc.export(loro::ExportMode::updates(&before)).unwrap();
+        theirs.import(&updates).unwrap();
+        core.store.save_page(&theirs, &mut at).unwrap();
+        page.id
+    }
+
+    fn empty_core(dir: &tempfile::TempDir) -> crate::Core {
+        let key = crate::StoreKey::generate().unwrap();
+        crate::Core::open(dir.path(), &key, Box::new(|_| {})).unwrap()
+    }
+
+    /// The versions before one are the prefixes of the changes, whichever way the list is gone
+    /// through, and an ID is the same each time.
+    #[test]
+    fn going_back_gives_the_version_after_each_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut core = empty_core(&dir);
+        let page = crafted(&mut core, 60, true);
+        let mut listing = core.read_listing(page, 0).unwrap();
+        let all = listing.last.len();
+        assert!(all > 60);
+        for n in (0..all).rev().chain([5, 40, 12, all - 1, 0]) {
+            let step = listing.timeline.steps[listing.last[n]];
+            let want = (
+                version_after(&listing.timeline.page_changes, step.page_n),
+                version_after(&listing.timeline.ws_changes, step.ws_n),
+            );
+            assert_eq!(*listing.state(n), want, "{n}");
+            let id = encode_id(&want.0, &want.1);
+            assert_eq!(listing.version(n).id, id);
+            assert_eq!(decode_id(&id).unwrap(), want);
+            assert_eq!(listing.find(&id).unwrap(), n);
+        }
+    }
+
+    /// An ID with its writers in another order, as apps before 0.14.1 made them, is the same version.
+    #[test]
+    fn a_name_given_by_an_earlier_app_can_be_changed_and_taken_away() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut core = empty_core(&dir);
+        let page = crafted(&mut core, 3, true);
+        let id = core
+            .page_history(page, 0, None, None, false)
+            .unwrap()
+            .versions[0]
+            .id
+            .clone();
+        let (p, w) = decode_id(&id).unwrap();
+        let mut writers: Vec<(u64, i32)> = p.iter().map(|(&p, &n)| (p, n)).collect();
+        writers.sort_unstable();
+        writers.reverse();
+        let mut bytes = vec![u8::try_from(writers.len()).unwrap()];
+        for (peer, n) in writers {
+            let one = encode_version(&std::iter::once((peer, n)).collect());
+            bytes.extend(&one[1..]);
+        }
+        let old = format!(
+            "{}.{}",
+            URL_SAFE_NO_PAD.encode(bytes),
+            URL_SAFE_NO_PAD.encode(encode_version(&w))
+        );
+        assert_ne!(old, id);
+        assert_eq!(decode_id(&old).unwrap(), (p, w));
+        let named = |core: &mut crate::Core| {
+            let all = core.page_history(page, 0, None, None, true).unwrap();
+            let names = all.versions.into_iter().filter_map(|v| v.named);
+            names.map(|n| n.name).collect::<Vec<_>>()
+        };
+        let entry = "first";
+        let given = NamedVersion {
+            id: entry.into(),
+            name: "First".into(),
+            version: old,
+            by: "You".into(),
+            at: 10,
+        };
+        core.workspace
+            .name_version(page, entry, Some(&given))
+            .unwrap();
+        assert_eq!(named(&mut core), ["First"]);
+        core.name_version(page, &id, Some("Second".into())).unwrap();
+        assert_eq!(named(&mut core), ["Second"]);
+        core.name_version(page, &id, None).unwrap();
+        assert!(named(&mut core).is_empty());
+    }
+
+    /// Someone can send a page any number of changes, by any number of writers. Its history is read
+    /// once, and only the part that's asked for is written out.
+    #[test]
+    fn a_crafted_history_doesnt_hold_up_the_app() {
+        for (n, apart) in [(60_000, false), (3_000, true)] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut core = empty_core(&dir);
+            let page = crafted(&mut core, n, apart);
+            let start = std::time::Instant::now();
+            let mut all = 0;
+            let mut before: Option<String> = None;
+            for _ in 0..40 {
+                let part = core
+                    .page_history(page, 0, before.as_deref(), None, false)
+                    .unwrap();
+                let bytes: usize = part.versions.iter().map(|v| v.id.len()).sum();
+                assert!(bytes < 2 * MOST_IDS, "{bytes}");
+                assert!(part.earlier);
+                all += part.versions.len();
+                before = part.versions.last().map(|v| v.id.clone());
+            }
+            assert!(all > 40, "{all}");
+            assert!(start.elapsed().as_secs() < 30, "{:?}", start.elapsed());
+        }
     }
 
     #[test]

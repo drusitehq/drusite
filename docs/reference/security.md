@@ -42,6 +42,15 @@ Plain HTTP is refused except for `localhost`.
   repeated by PostgreSQL's **row-level security**. The server refuses to run as a database role
   that row-level security doesn't apply to, unless
   [`[database] allow_rls_bypass`](config.md#database-allow-rls-bypass) says otherwise.
+- **Files** of a standard workspace go to those who can read a page that has them, as access to
+  that page is now: a file on a private page is as private as the page, and access to it ends when
+  access to the page does. A file is named by a hash of its content, which isn't a secret, so
+  writing that name on a page gives nobody the file: the page counts once whoever wrote it there
+  is known to have had the file, having sent it to the workspace or being able to read a page that
+  had it. Downloads, published pages, agents and meeting jobs all go by this. Files already on
+  pages when a server is updated to 0.14.1 count as having been put there by someone who had them,
+  since nothing says otherwise. In a page that was end-to-end encrypted, the file's key on the
+  page is what shows it.
 - **Search data**: for standard workspaces the database holds each block's words and vectors,
   derived from the text, but never the text itself. Turn server search off to keep them out.
 - **AI**: what's sent to which provider is recorded without the text, and page text is treated as

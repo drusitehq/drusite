@@ -87,9 +87,18 @@
 .history-rows {
   list-style: none;
   margin: 0;
-  padding: 0 var(--space-2) var(--space-4);
+  padding: 0 var(--space-2);
+}
+
+.history-scroll {
+  padding-bottom: var(--space-4);
   overflow-y: auto;
   flex: 1;
+}
+
+.history-more {
+  display: flex;
+  margin: var(--space-2) auto 0;
 }
 
 .history-row {

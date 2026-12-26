@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import type { Plugin } from "vite";
@@ -37,6 +38,9 @@ function serviceWorker(): Plugin {
     },
   };
 }
+
+/** This folder, without a slash at its end. */
+const HERE = fileURLToPath(new URL(".", import.meta.url)).replaceAll("\\", "/").replace(/\/$/, "");
 
 function hash(text: string): string {
   let h = 0;
@@ -77,7 +81,10 @@ export default defineConfig(({ mode }) => ({
         // The app is one chunk, as it was before anything loaded lazily: split up, the pieces
         // the canvas shares with it compress worse. The canvas (lib/canvas/) stays its own, as do
         // the encryption screens (lib/security/).
-        manualChunks(id: string) {
+        manualChunks(path: string) {
+          // From this folder on: wherever it's built (the server's image does it in /src), `/src/`
+          // is the UI's own.
+          const id = path.startsWith(HERE) ? path.slice(HERE.length) : path;
           // The entry stays the entry: it awaits the core's transport, whose chunk imports the
           // app chunk, which mustn't be what's waiting.
           if (id.endsWith("/src/main.ts")) return undefined;

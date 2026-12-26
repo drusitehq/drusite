@@ -942,6 +942,7 @@ async fn append_from(
         everyones,
     )
     .await?;
+    let before = known.clone();
     known.merge(&meta.partial_end_vv);
     let seq = head + 1;
     let key = state
@@ -962,13 +963,17 @@ async fn append_from(
     .execute(&mut *tx)
     .await?;
     sqlx::query(
-        "UPDATE documents SET head_seq = $2, known_version = $3, updated_at = now() WHERE id = $1",
+        "UPDATE documents SET head_seq = $2, files_seq = $2, known_version = $3, updated_at = now()
+         WHERE id = $1",
     )
     .bind(doc)
     .bind(seq)
     .bind(known.encode())
     .execute(&mut *tx)
     .await?;
+    if everyones || crate::files::may_name_files(update, &meta) {
+        crate::files::look_at_change(state, tx, workspace, doc, before, everyones).await?;
+    }
     // Delivered to every node's listener when the transaction commits.
     sqlx::query("SELECT pg_notify($1, $2)")
         .bind(super::CHANNEL)

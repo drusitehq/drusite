@@ -23,7 +23,9 @@ use drusite_e2ee::proof::{check, proof_key, prove};
 use drusite_e2ee::recovery::RecoveryKey;
 use drusite_e2ee::rng::Deterministic;
 use drusite_e2ee::sas::{self, Side};
-use drusite_e2ee::token::{TokenKeys, open_summary, seal_summary};
+use drusite_e2ee::token::{
+    Scope, TokenKeys, open_effects, open_summary, seal_effects, seal_summary,
+};
 use drusite_e2ee::wrap::{
     WrapPurpose, chain_open, chain_seal, container_context, unwrap_key, wrap_key,
 };
@@ -312,12 +314,64 @@ fn generate(w: &World) -> BTreeMap<String, String> {
             &[(1, w.container.clone()), (2, w.container2.clone())],
         ),
     );
+
+    // What an approving device tells a new one, and which workspaces an agent token is for:
+    // signatures, which draw nothing. Then what an agent's call changed, sealed.
+    put(
+        &mut out,
+        "approval.statement",
+        &statement(w).sign(&w.device.signing).unwrap(),
+    );
+    put(
+        &mut out,
+        "token.scope",
+        &scope().sign(&w.account.signing).unwrap(),
+    );
+    put(
+        &mut out,
+        "token.effects",
+        &seal_effects(&w.container2, &WORKSPACE, 2, &DOC, EFFECTS, r).unwrap(),
+    );
     out
+}
+
+fn statement(w: &World) -> sas::Statement {
+    let new = AccountKeys::generate(&mut Deterministic::new("new device")).unwrap();
+    let (new_signing, approver) = (new.signing.public(), w.device.signing.public());
+    sas::Statement {
+        user: USER,
+        account_version: 1,
+        account_signing: w.account.signing.public(),
+        recovery: Some(w.recovery.key_pair().public().clone()),
+        device: DEVICE,
+        transcript: sas::transcript(
+            Side {
+                signing: &new_signing,
+                encryption: new.encryption.public(),
+            },
+            Side {
+                signing: &approver,
+                encryption: w.device.encryption.public(),
+            },
+            &[1; 32],
+            &[2; 32],
+        ),
+    }
+}
+
+fn scope() -> Scope {
+    Scope {
+        user: USER,
+        account_version: 1,
+        token: TOKEN,
+        workspaces: vec![WORKSPACE, DOC],
+    }
 }
 
 const TOKEN_SECRET: [u8; 32] = [0x5a; 32];
 const TOKEN: [u8; 16] = [0x66; 16];
 const SUMMARY: &str = "Added a block to “Plans”";
+const EFFECTS: &str = r#"[{"type":"created","page":"33333333-3333-3333-3333-333333333333"}]"#;
 
 fn stored() -> BTreeMap<String, String> {
     STORED
@@ -437,6 +491,18 @@ fn stored_vectors_open() {
     assert_eq!(
         open_summary(&held, &DOC, &get("token.summary")).unwrap(),
         SUMMARY
+    );
+    assert_eq!(
+        open_effects(&held, &DOC, &get("token.effects")).unwrap(),
+        EFFECTS
+    );
+    assert_eq!(
+        Scope::verify(&get("token.scope"), &w.account.signing.public()).unwrap(),
+        scope()
+    );
+    assert_eq!(
+        sas::Statement::verify(&get("approval.statement"), &w.device.signing.public()).unwrap(),
+        statement(&w)
     );
 
     let dk = SymKey::from_bytes(get("document.key").try_into().unwrap());

@@ -181,7 +181,12 @@ async fn serve(config: Config) -> anyhow::Result<()> {
     let _indexer = drusite_server::search::spawn_indexer(state.clone());
     let _ask = drusite_server::ask::spawn_housekeeping(state.clone());
     let _models = state.ai().catalog.spawn_refresher();
-    let _meetings = drusite_server::meetings::spawn_worker(state.clone());
+    let meetings = drusite_server::meetings::spawn_worker(state.clone());
+    // As soon as it's told to stop: the connections still open may take longer to end than it has.
+    let meetings = tokio::spawn(async move {
+        shutdown_signal().await;
+        meetings.stop().await;
+    });
     // Group mappings that changed, and groups due to be read again (DRU-13).
     let _groups = drusite_server::groups::spawn_worker(state.clone());
     let listener = tokio::net::TcpListener::bind(listen)
@@ -195,6 +200,7 @@ async fn serve(config: Config) -> anyhow::Result<()> {
     )
     .with_graceful_shutdown(shutdown_signal())
     .await?;
+    let _ = meetings.await;
     tracing::info!("stopped");
     Ok(())
 }

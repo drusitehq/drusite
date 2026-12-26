@@ -103,6 +103,16 @@ point at the text. A line deleted or made the same since is no question any more
   device could win some.) A device that chose and finds the answer gone puts it back, so nothing
   waits for one that's closed. When two do that at once, the one's copy goes again, unless someone
   who had it wrote in it. An open review then shows the choice that counts.
+- **Who wrote an answer** is worked out from the page's changes (`page/wrote`). The server and the
+  sealed entries hold each change to its writer, but the records, and the message of a change that
+  wrote an answer again ("moved:"), are text that anyone who can edit the page can write. So those say
+  where to look, and a name is shown only if that writer's own typing left a line reading just so, in
+  the page as they had it. Asking only whether such a change exists, or whether the line's last letter
+  is theirs, isn't enough: a line keeps its writer's letters when someone takes a "not" out of it. For
+  an answer from another entry of the day, that entry's changes are looked at, and its writers' names.
+- **What a device puts right for a choice** was once taken from the records as well, so they could
+  have it delete any line, or write one its person never saw. It acts only for a choice it made
+  itself, only on the lines that choice was between, and takes the text from the page's history.
 - **Undo** takes back exactly the choice's change (`Page::revert_change`), as an agent's edit is, and
   the question is open again, also for a device that chose meanwhile. If two devices each settle the
   same line apart and both undo it, the lines both wrote again run together, as with any change two

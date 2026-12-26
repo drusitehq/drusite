@@ -37,6 +37,15 @@ pub struct Core {
     pub(crate) search: crate::search::Search,
     /// Attachments the UI asked for that aren't here: the sync driver fetches them.
     pub(crate) wanted_blobs: HashSet<String>,
+    /// Attachments the server said it doesn't have, since the app started.
+    pub(crate) gone_blobs: HashSet<String>,
+    /// Files to go up to an encrypted workspace that nothing this device wrote names yet, since its
+    /// last change here.
+    pub(crate) unnamed_blobs: HashSet<String>,
+    /// Files sealed for the conversion under way: sent once.
+    pub(crate) sealed_blobs: HashSet<String>,
+    /// The keys, in pages' blocks, known to be their file's (`file`, and the key's ID and itself).
+    pub(crate) true_keys: std::sync::Mutex<HashSet<(String, drusite_model::SealedFile)>>,
     /// Pages changed since the Markdown bridge last looked.
     pub(crate) bridge_dirty: HashSet<PageId>,
     /// Pages with clashes another device may part, and how often this one has looked
@@ -67,6 +76,8 @@ pub struct Core {
     pub(crate) tree_at: HashMap<drusite_model::WorkspaceId, SavePoint>,
     /// Restricted trees the server listed that haven't arrived yet.
     pub(crate) wanted_trees: HashSet<drusite_model::WorkspaceId>,
+    /// The history someone is looking through.
+    pub(crate) listing: Option<crate::history::Listing>,
 }
 
 pub(crate) struct OpenPage {
@@ -129,6 +140,10 @@ impl Core {
             on_change: None,
             search: crate::search::Search::default(),
             wanted_blobs: HashSet::new(),
+            gone_blobs: HashSet::new(),
+            unnamed_blobs: HashSet::new(),
+            sealed_blobs: HashSet::new(),
+            true_keys: std::sync::Mutex::default(),
             bridge_dirty: HashSet::new(),
             clashes_seen: None,
             on_bridge_change: None,
@@ -143,6 +158,7 @@ impl Core {
             on_switch: None,
             tree_at: HashMap::new(),
             wanted_trees: HashSet::new(),
+            listing: None,
         };
         core.attach_trees()?;
         core.place_docs()?;
@@ -160,6 +176,7 @@ impl Core {
 
     /// Tells the sync driver, if any, that `doc` changed locally.
     pub(crate) fn changed(&mut self, doc: uuid::Uuid) {
+        self.unnamed_blobs.clear();
         self.search_changed(doc);
         self.mark_changed(doc);
         self.note_published_change(doc);
@@ -196,6 +213,13 @@ impl Core {
     }
 
     fn run(&mut self, command: Command) -> Result<Response, ApiError> {
+        // Kept only while someone looks through a page's history.
+        if !matches!(
+            command,
+            Command::PageHistory { .. } | Command::PageVersion { .. }
+        ) {
+            self.listing = None;
+        }
         match command {
             Command::ListPages => Ok(Response::Pages {
                 pages: self.pages()?,
@@ -315,11 +339,16 @@ impl Core {
                 approval,
                 account_signing,
             } => {
-                let (body, code) = crate::e2ee::reveal(&self.store, &approval, &account_signing)?;
+                let (body, code) =
+                    crate::e2ee::reveal(&mut self.store, &approval, &account_signing)?;
                 Ok(Response::E2eeCode {
                     code,
                     body: Some(body.to_string()),
                 })
+            }
+            Command::E2eeConfirmCode { code } => {
+                crate::e2ee::confirm_code(&mut self.store, &code)?;
+                Ok(Response::Done)
             }
             Command::E2eeAnswer { approval } => Ok(Response::E2eeBody {
                 body: crate::e2ee::answer(&self.store, &mut self.e2ee_answers, &approval)?
@@ -363,12 +392,8 @@ impl Core {
             Command::OpenServerAgentCalls { items } => Ok(Response::ServerAgentCalls {
                 activity: self.open_server_agent_calls(&items)?,
             }),
-            Command::UndoSealedAgentCall {
-                id,
-                sealed_summary,
-                effects,
-            } => {
-                self.undo_sealed_agent_call(&id, sealed_summary.as_deref(), &effects)?;
+            Command::UndoSealedAgentCall { id, sealed_effects } => {
+                self.undo_sealed_agent_call(&id, sealed_effects.as_deref())?;
                 Ok(Response::Done)
             }
             Command::E2eeMovePage { page, to, everyone } => Ok(Response::E2eeBody {
@@ -428,24 +453,27 @@ impl Core {
                 self.remove_workspace(workspace, force)?;
                 Ok(Response::Done)
             }
-            Command::PageHistory { page, window } => Ok(Response::History {
-                history: self.page_history(page, window)?,
+            Command::PageHistory {
+                page,
+                window,
+                before,
+                limit,
+                only_named,
+            } => Ok(Response::History {
+                history: self.page_history(page, window, before.as_deref(), limit, only_named)?,
             }),
             Command::PageVersion {
                 page,
                 version,
                 compare,
+                window,
             } => Ok(Response::Version {
-                version: self.page_version(page, &version, compare.as_deref())?,
+                version: self
+                    .page_version(page, &version, compare.as_deref(), window)?
+                    .read()?,
             }),
             Command::RestoreVersion { page, version } => {
-                let made = self
-                    .page_history(page, 0)?
-                    .versions
-                    .iter()
-                    .find(|v| v.id == version)
-                    .map_or(0, |v| v.at as i64);
-                self.restore_version(page, &version, made)?;
+                self.restore_version(page, &version)?;
                 Ok(Response::Done)
             }
             Command::NameVersion {

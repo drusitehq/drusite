@@ -15,14 +15,18 @@
 //! so neither the stored hash nor either key gives the other or the secret: on each request the
 //! server derives the private keys from the token presented, opens the wrap, and drops them.
 //!
+//! The app also signs which workspaces the token is for ([`Scope`]), so a device that gives it a
+//! workspace's next key doesn't go by the server's word.
+//!
 //! What an agent changed is listed for the workspace's members with a sentence about it. In an
 //! encrypted workspace the sentence names pages, so it's sealed with a key derived from the
-//! workspace's key ([`seal_summary`]), which the server holds only while serving a request.
+//! workspace's key ([`seal_summary`]), which the server holds only while serving a request. So is
+//! what the call changed ([`seal_effects`]): it's what a member's device undoes.
 
 use zeroize::Zeroizing;
 
 use crate::codec::{Reader, Writer};
-use crate::identity::{EncryptionKeyPair, SigningKeyPair};
+use crate::identity::{EncryptionKeyPair, Purpose, SigningKeyPair, SigningPublic, split_signature};
 use crate::key::{SymKey, derive};
 use crate::rng::Random;
 use crate::seal::{aad, open, seal};
@@ -58,25 +62,125 @@ impl TokenKeys {
     }
 }
 
-/// The key an activity's summary is sealed with: derived from the container's key at `epoch`,
-/// bound to the activity.
-fn summary_key(container_key: &SymKey, container: &Id, epoch: u32, activity: &Id) -> SymKey {
-    let mut info = Vec::with_capacity(36);
-    info.extend_from_slice(container);
-    info.extend_from_slice(&epoch.to_be_bytes());
-    info.extend_from_slice(activity);
-    derive(
-        container_key.as_bytes(),
-        "drusite agent activity key v1",
-        &info,
-    )
+/// The workspaces an agent token was made for, signed by its person's account key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Scope {
+    pub user: Id,
+    /// The account key version that signed it, the certificate's.
+    pub account_version: u32,
+    pub token: Id,
+    pub workspaces: Vec<Id>,
 }
 
-fn summary_aad(container: &Id, epoch: u32, activity: &Id) -> Vec<u8> {
-    let mut c = container.to_vec();
-    c.extend_from_slice(&epoch.to_be_bytes());
-    c.extend_from_slice(activity);
-    aad("drusite agent activity v1", &c)
+impl Scope {
+    pub fn sign(&self, account: &SigningKeyPair) -> Result<Vec<u8>> {
+        let mut workspaces = self.workspaces.clone();
+        workspaces.sort_unstable();
+        workspaces.dedup();
+        let mut w = Writer::new();
+        w.u8(FORMAT_V1)
+            .u8(SUITE_V1)
+            .bytes(&self.user)
+            .u32(self.account_version)
+            .bytes(&self.token)
+            .u32(u32::try_from(workspaces.len()).map_err(|_| Error::TooLarge)?);
+        for id in &workspaces {
+            w.bytes(id);
+        }
+        let sig = account.sign(Purpose::TokenScope, &w.0);
+        w.bytes(&sig);
+        Ok(w.0)
+    }
+
+    pub fn verify(bytes: &[u8], account: &SigningPublic) -> Result<Self> {
+        let (body, sig) = split_signature(bytes, "token scope")?;
+        account.verify(Purpose::TokenScope, body, &sig)?;
+        let mut r = Reader::new(check_version(body, "token scope")?, "token scope");
+        let (user, account_version, token) = (r.array()?, r.u32()?, r.array()?);
+        let count = r.u32()?;
+        // Signed, but still no more than there are bytes for.
+        let workspaces = (0..count).map(|_| r.array()).collect::<Result<_>>()?;
+        r.finish()?;
+        Ok(Self {
+            user,
+            account_version,
+            token,
+            workspaces,
+        })
+    }
+}
+
+/// What's sealed about an agent's call, each under a key of its own.
+#[derive(Clone, Copy)]
+struct About {
+    key: &'static str,
+    aad: &'static str,
+    what: &'static str,
+}
+
+const SUMMARY: About = About {
+    key: "drusite agent activity key v1",
+    aad: "drusite agent activity v1",
+    what: "sealed summary",
+};
+const EFFECTS: About = About {
+    key: "drusite agent effects key v1",
+    aad: "drusite agent effects v1",
+    what: "sealed effects",
+};
+
+impl About {
+    /// The key it's sealed with: derived from the container's key at `epoch`, bound to the
+    /// activity.
+    fn key(self, container_key: &SymKey, container: &Id, epoch: u32, activity: &Id) -> SymKey {
+        let mut info = Vec::with_capacity(36);
+        info.extend_from_slice(container);
+        info.extend_from_slice(&epoch.to_be_bytes());
+        info.extend_from_slice(activity);
+        derive(container_key.as_bytes(), self.key, &info)
+    }
+
+    fn aad(self, container: &Id, epoch: u32, activity: &Id) -> Vec<u8> {
+        let mut c = container.to_vec();
+        c.extend_from_slice(&epoch.to_be_bytes());
+        c.extend_from_slice(activity);
+        aad(self.aad, &c)
+    }
+
+    fn seal(
+        self,
+        container_key: &SymKey,
+        container: &Id,
+        epoch: u32,
+        activity: &Id,
+        plain: &str,
+        rng: &mut impl Random,
+    ) -> Result<Vec<u8>> {
+        let key = self.key(container_key, container, epoch, activity);
+        let mut w = Writer::new();
+        w.u8(FORMAT_V1).u8(SUITE_V1).bytes(container).u32(epoch);
+        let mut out = w.0;
+        out.extend(seal(
+            &key,
+            &self.aad(container, epoch, activity),
+            plain.as_bytes(),
+            rng,
+        )?);
+        Ok(out)
+    }
+
+    fn open(self, container_key: &SymKey, activity: &Id, sealed: &[u8]) -> Result<String> {
+        let (container, epoch) = key_of(sealed, self.what)?;
+        let body = sealed.get(2 + 16 + 4..).ok_or(Error::Format(self.what))?;
+        let key = self.key(container_key, &container, epoch, activity);
+        let plain = Zeroizing::new(open(&key, &self.aad(&container, epoch, activity), body)?);
+        String::from_utf8(plain.to_vec()).map_err(|_| Error::Format(self.what))
+    }
+}
+
+fn key_of(sealed: &[u8], what: &'static str) -> Result<(Id, u32)> {
+    let mut r = Reader::new(check_version(sealed, what)?, what);
+    Ok((r.array()?, r.u32()?))
 }
 
 /// Seals an agent call's summary under `container`'s key at `epoch`:
@@ -89,34 +193,34 @@ pub fn seal_summary(
     summary: &str,
     rng: &mut impl Random,
 ) -> Result<Vec<u8>> {
-    let key = summary_key(container_key, container, epoch, activity);
-    let mut w = Writer::new();
-    w.u8(FORMAT_V1).u8(SUITE_V1).bytes(container).u32(epoch);
-    let mut out = w.0;
-    out.extend(seal(
-        &key,
-        &summary_aad(container, epoch, activity),
-        summary.as_bytes(),
-        rng,
-    )?);
-    Ok(out)
+    SUMMARY.seal(container_key, container, epoch, activity, summary, rng)
 }
 
-/// Which container and epoch a sealed summary needs.
+/// Which container and epoch a sealed summary, or sealed effects, need.
 pub fn summary_key_of(sealed: &[u8]) -> Result<(Id, u32)> {
-    let mut r = Reader::new(check_version(sealed, "sealed summary")?, "sealed summary");
-    Ok((r.array()?, r.u32()?))
+    key_of(sealed, SUMMARY.what)
 }
 
 /// Opens what [`seal_summary`] sealed, with the container's key at the epoch it names.
 pub fn open_summary(container_key: &SymKey, activity: &Id, sealed: &[u8]) -> Result<String> {
-    let (container, epoch) = summary_key_of(sealed)?;
-    let body = sealed
-        .get(2 + 16 + 4..)
-        .ok_or(Error::Format("sealed summary"))?;
-    let key = summary_key(container_key, &container, epoch, activity);
-    let plain = Zeroizing::new(open(&key, &summary_aad(&container, epoch, activity), body)?);
-    String::from_utf8(plain.to_vec()).map_err(|_| Error::Format("sealed summary"))
+    SUMMARY.open(container_key, activity, sealed)
+}
+
+/// Seals what an agent's call changed (JSON), laid out as its summary is.
+pub fn seal_effects(
+    container_key: &SymKey,
+    container: &Id,
+    epoch: u32,
+    activity: &Id,
+    effects: &str,
+    rng: &mut impl Random,
+) -> Result<Vec<u8>> {
+    EFFECTS.seal(container_key, container, epoch, activity, effects, rng)
+}
+
+/// Opens what [`seal_effects`] sealed, with the container's key at the epoch it names.
+pub fn open_effects(container_key: &SymKey, activity: &Id, sealed: &[u8]) -> Result<String> {
+    EFFECTS.open(container_key, activity, sealed)
 }
 
 #[cfg(test)]
@@ -192,5 +296,41 @@ mod tests {
         moved[2 + 16 + 3] ^= 1;
         assert!(open_summary(&key, &[6; 16], &moved).is_err());
         assert!(!sealed.windows(5).any(|w| w == b"Plans"));
+    }
+
+    #[test]
+    fn effects_open_only_as_effects_of_their_call() {
+        let key = SymKey::generate(&mut OsRandom).unwrap();
+        let effects = r#"[{"type":"created"}]"#;
+        let sealed = seal_effects(&key, &[5; 16], 3, &[6; 16], effects, &mut OsRandom).unwrap();
+        assert_eq!(open_effects(&key, &[6; 16], &sealed).unwrap(), effects);
+        assert!(open_effects(&key, &[7; 16], &sealed).is_err());
+        // Neither can be passed off as the other.
+        assert!(open_summary(&key, &[6; 16], &sealed).is_err());
+        let summary = seal_summary(&key, &[5; 16], 3, &[6; 16], effects, &mut OsRandom).unwrap();
+        assert!(open_effects(&key, &[6; 16], &summary).is_err());
+    }
+
+    #[test]
+    fn a_scope_is_its_accounts_and_names_its_workspaces() {
+        let account = SigningKeyPair::generate(&mut OsRandom).unwrap();
+        let other = SigningKeyPair::generate(&mut OsRandom).unwrap();
+        let scope = |workspaces: &[Id]| Scope {
+            user: [1; 16],
+            account_version: 2,
+            token: [3; 16],
+            workspaces: workspaces.to_vec(),
+        };
+        let bytes = scope(&[[9; 16], [4; 16], [9; 16]]).sign(&account).unwrap();
+        let read = Scope::verify(&bytes, &account.public()).unwrap();
+        assert_eq!(read, scope(&[[4; 16], [9; 16]]));
+        assert!(Scope::verify(&bytes, &other.public()).is_err());
+        for at in 0..bytes.len() {
+            let mut changed = bytes.clone();
+            changed[at] ^= 1;
+            assert!(Scope::verify(&changed, &account.public()).is_err());
+        }
+        let none = scope(&[]).sign(&account).unwrap();
+        assert_eq!(Scope::verify(&none, &account.public()).unwrap(), scope(&[]));
     }
 }

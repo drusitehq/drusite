@@ -19,7 +19,7 @@ import { formatTime } from "../../core/time";
 import { locale, t } from "../i18n/i18n";
 import * as flow from "./flow";
 
-type Outcome = { kind: "approved" | "rejected" | "cancelled" | "expired" | "mismatch"; name: string | null };
+type Outcome = { kind: "approved" | "rejected" | "cancelled" | "expired" | "mismatch" | "unproven"; name: string | null };
 
 const HIDDEN = "drusite.approvals.hidden";
 const PENDING = new Set(["waiting", "answered", "revealed"]);
@@ -83,7 +83,10 @@ class Requests {
   // ---- The device asking ----
   mine = $state<flow.Approval | null>(null);
   myCode = $state<string | null>(null);
-  outcome = $state<Outcome | null>(null);
+  /** The person said here that the other device shows the same code. */
+  confirmed = $state(false);
+  /** Raw: it's compared with itself a while later, to take it down, and a proxy isn't what was set. */
+  outcome = $state.raw<Outcome | null>(null);
   /** A word while asking: another device started over, so this one asked again. */
   note = $state<string | null>(null);
 
@@ -104,7 +107,8 @@ class Requests {
   }
 
   get asking(): boolean {
-    return !!this.mine && PENDING.has(this.mine.state);
+    // Approved there, but not yet confirmed here.
+    return !!this.mine && (PENDING.has(this.mine.state) || this.mine.state === "approved");
   }
 
   /** The request the dialog is on. */
@@ -239,30 +243,40 @@ class Requests {
     let r: flow.Approval | null;
     if (this.mine) {
       r = (await flow.myRequest(client)) ?? (await flow.approval(client, this.mine.id).catch(() => null));
-      if (!r) r = { ...this.mine, state: "expired" };
+      if (!r) r = this.mine.state === "approved" ? this.mine : { ...this.mine, state: "expired" };
     } else {
       // Picked up again after the app restarted while waiting.
       r = await flow.myRequest(client);
-      if (!r || !PENDING.has(r.state)) return;
+      if (!r || !(PENDING.has(r.state) || r.state === "approved")) return;
     }
     this.mine = r;
     if (r.state === "waiting") {
       // Handed back before it was revealed: the next device brings a new code.
       this.myCode = null;
       this.codeFor = null;
-    } else if (r.state === "answered" && (this.myCode === null || this.codeFor !== r.approver)) {
-      this.myCode = await flow.revealCode(client, r);
-      this.codeFor = r.approver ?? null;
-    } else if (r.state === "approved") {
-      await flow.standing(client);
-      this.finish({ kind: "approved", name: r.approverName ?? null });
+      this.confirmed = false;
+    } else if (PENDING.has(r.state) || r.state === "approved") {
+      if (this.myCode === null || this.codeFor !== r.approver) {
+        try {
+          this.myCode = await flow.revealCode(client, r);
+        } catch (e) {
+          if ((e as { code?: string }).code !== "otherApprover") throw e;
+          // It showed its code to another device before: a new request, with a new code.
+          await this.askAgain(client);
+          return;
+        }
+        this.codeFor = r.approver ?? null;
+        this.confirmed = false;
+      }
+      if (r.state === "approved" && this.confirmed) {
+        const { status } = await flow.standing(client);
+        if (status.state === "ready") this.finish({ kind: "approved", name: r.approverName ?? null });
+        else if (status.state !== "waiting") this.unproven();
+      }
     } else if (r.state === "denied" && r.reason === "restart") {
       // Another device is checking it instead: this one's code was out, so it asks again.
       // (The ended request names the device that was checking it, not the one taking over.)
-      this.note = t("Another device is checking it now, so this one asked again: compare the new code.");
-      this.myCode = null;
-      this.codeFor = null;
-      this.mine = await flow.askForKeys(client, this.platform);
+      await this.askAgain(client);
     } else if (r.state === "denied" || r.state === "expired") {
       const kind = r.state === "expired" ? "expired" : r.reason === "cancelled" ? "cancelled" : r.reason === "mismatch" ? "mismatch" : "rejected";
       // Cancelled here: nothing to say.
@@ -271,10 +285,24 @@ class Requests {
     }
   }
 
+  private async askAgain(client: CoreClient) {
+    this.note = t("Another device is checking it now, so this one asked again: compare the new code.");
+    this.myCode = null;
+    this.codeFor = null;
+    this.confirmed = false;
+    this.mine = await flow.askForKeys(client, this.platform);
+  }
+
+  /** It was approved, but nothing the other device signed says whose keys these are. */
+  unproven() {
+    this.finish({ kind: "unproven", name: this.mine?.approverName ?? null });
+  }
+
   private finish(outcome: Outcome | null) {
     this.mine = null;
     this.myCode = null;
     this.codeFor = null;
+    this.confirmed = false;
     this.note = null;
     this.outcome = outcome;
     // Long enough to read; Settings → Security still offers to ask again after.
@@ -389,8 +417,29 @@ class Requests {
     this.note = null;
     this.myCode = null;
     this.codeFor = null;
+    this.confirmed = false;
     this.mine = await flow.askForKeys(client, this.platform);
     this.look();
+  }
+
+  /** The other device shows the same code: this one takes the keys once it's approved there. */
+  async matches() {
+    const client = this.client;
+    const code = this.myCode;
+    if (!client || !code) return;
+    await flow.confirmCode(client, code);
+    this.confirmed = true;
+    this.look();
+  }
+
+  /** The codes differ: someone may be in between. The request ends, and this device keeps nothing. */
+  async differs() {
+    const client = this.client;
+    const r = this.mine;
+    this.finish({ kind: "mismatch", name: r?.approverName ?? null });
+    if (!client) return;
+    await flow.forget(client);
+    if (r) await flow.deny(client, r, false).catch(() => {});
   }
 
   cancel() {

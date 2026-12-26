@@ -113,6 +113,23 @@ test("a token is created and shown once, each part with its own Copy", async ({ 
   await expect(card.getByRole("checkbox")).toHaveCount(0);
 });
 
+test("a token devices give no new keys to says so, until it's rotated", async ({ page }) => {
+  const sheet = await signedInAgents(page);
+  const reveal = await createToken(page, sheet, "Old bot");
+  await reveal.getByRole("button", { name: "Done" }).click();
+  await expect(sheet.getByTestId("token-old")).toHaveCount(0);
+  await page.evaluate(() => (window.drusiteMemoryCore!.server.agentTokens[0]!.unsigned = true));
+  // Another made: the list is read again.
+  await (await createToken(page, sheet, "New bot")).getByRole("button", { name: "Done" }).click();
+  await expect(sheet.getByTestId("token-old")).toHaveCount(1);
+  const old = sheet.getByTestId("server-agent").filter({ hasText: "Old bot" });
+  await expect(old.getByTestId("token-old")).toContainText("Rotate it to keep it working.");
+  await old.getByRole("button", { name: "Rotate" }).click();
+  await page.getByRole("dialog", { name: /Rotate the token/ }).getByRole("button", { name: "Rotate token" }).click();
+  await page.getByRole("dialog", { name: "New token for Old bot" }).getByRole("button", { name: "Done" }).click();
+  await expect(sheet.getByTestId("token-old")).toHaveCount(0);
+});
+
 test("a token's permissions are edited, it's rotated, then revoked", async ({ page }) => {
   const sheet = await signedInAgents(page);
   const reveal = await createToken(page, sheet, "Research bot");
