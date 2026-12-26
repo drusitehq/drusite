@@ -21,6 +21,10 @@ your devices.**
   summaries.
 - **Fixed: the web app stayed blank after signing in,** when it came from the server's image. It opens
   with no network again, too.
+- **Fixed: turning encryption on or off could get stuck** while people were writing, or leave a device
+  that stopped sending its changes, or say wrongly that the server had turned encryption off.
+- **Fixed: files could be missing for others after encryption was turned on or off,** when they were
+  still being sent as it began or ended. The device they were added on still had them.
 - **Fixed: page icons, covers and the icon library were lost to new devices** once a workspace's
   encryption was turned on.
 - **Fixed: why an agent's change couldn't be undone** showed on the page behind Settings, where nobody

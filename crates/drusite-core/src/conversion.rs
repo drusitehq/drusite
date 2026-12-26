@@ -152,8 +152,13 @@ impl Core {
             let docs = self.converting_docs()?;
             crate::e2ee::turned_on_again(&mut self.store, &ws, &docs)?;
         }
-        if to == "encrypting" && self.converting_to().as_deref() != Some(to) {
-            self.sealed_blobs.clear();
+        if self.converting_to().as_deref() != Some(to) {
+            if to == "encrypting" {
+                self.sealed_blobs.clear();
+            }
+            // A page can come before its files, so one the server didn't have may be there by now:
+            // it's asked for again before its page is converted without it.
+            self.gone_blobs.clear();
         }
         crate::e2ee::set_converting(&mut self.store, &ws, Some(to))?;
         if first && to == "encrypting" {

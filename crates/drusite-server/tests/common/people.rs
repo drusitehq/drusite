@@ -197,6 +197,15 @@ impl Person {
     }
 
     async fn push(&self, doc: Uuid, ws: WorkspaceId, update: &[u8]) {
+        self.try_push(doc, ws, update).await.unwrap();
+    }
+
+    pub async fn try_push(
+        &self,
+        doc: Uuid,
+        ws: WorkspaceId,
+        update: &[u8],
+    ) -> Result<(), store::DocError> {
         store::append(
             &self.state,
             self.user,
@@ -207,7 +216,7 @@ impl Person {
             Uuid::now_v7(),
         )
         .await
-        .unwrap();
+        .map(|_| ())
     }
 
     /// A page of the workspace everyone in it sees, showing these files.

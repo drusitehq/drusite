@@ -378,6 +378,271 @@ fn what_comes_late_doesnt_turn_encryption_on_again() {
     assert!(readable(&sent) > 0, "the edit goes up: {sent:?}");
 }
 
+/// A standard workspace on the server, with a page in it, just asked for again: nothing's answered.
+fn asked_for(text: &str) -> (Device, Uuid, PageId) {
+    let mut mac = Device::new();
+    let ws = *mac.core.workspace_id().as_uuid();
+    let page = mac.page("Plans", text);
+    mac.core.sync_start().unwrap();
+    for doc in [ws, *page.as_uuid()] {
+        mac.receive(subscribed(doc, true, false)).unwrap();
+    }
+    mac.core.sync_start().unwrap();
+    (mac, ws, page)
+}
+
+/// The server answers everything it's asked, in order. An answer to what this device asked before
+/// its documents were sealed isn't the server saying they aren't.
+#[test]
+fn an_answer_from_before_a_document_was_sealed_ends_nothing() {
+    let (mut mac, ws, page) = asked_for("the plans");
+    mac.core.begin_encryption().unwrap();
+    mac.core.conversion_started("encrypting").unwrap();
+    mac.core
+        .conversion_done(&[ws, *page.as_uuid()], &[])
+        .unwrap();
+    mac.core.sync_outgoing().unwrap();
+    for doc in [ws, *page.as_uuid()] {
+        assert_eq!(mac.receive(subscribed(doc, false, false)).unwrap(), []);
+        mac.receive(subscribed(doc, false, true)).unwrap();
+    }
+    mac.write(page, "more of ");
+    let sent = mac.core.sync_outgoing().unwrap();
+    assert!(!push_ids(&sent).is_empty());
+    assert_eq!(readable(&sent), 0);
+
+    // Said of what it did ask for sealed, it is.
+    mac.core.sync_start().unwrap();
+    assert!(matches!(
+        mac.receive(subscribed(ws, false, false)),
+        Err(SyncError::NotTurnedOff)
+    ));
+}
+
+fn push_ids(messages: &[ClientMessage]) -> Vec<u64> {
+    messages
+        .iter()
+        .filter_map(|m| match &m.body {
+            Some(client_message::Body::Push(p)) => Some(p.push_id),
+            _ => None,
+        })
+        .collect()
+}
+
+fn refused(doc: Uuid, push_id: u64, code: ErrorCode) -> Body {
+    Body::Error(drusite_proto::Error {
+        code: code as i32,
+        message: "no".into(),
+        doc: doc.as_bytes().to_vec(),
+        push_id,
+        version: Vec::new(),
+    })
+}
+
+/// Nor does a refusal of what it sent before.
+#[test]
+fn a_refusal_from_before_a_document_was_asked_for_again_doesnt_stop_it() {
+    let (mut mac, ws, page) = Device::sealed("the plans");
+    let doc = *page.as_uuid();
+    mac.write(page, "more of ");
+    let before = push_ids(&mac.core.sync_outgoing().unwrap());
+    assert_eq!(before.len(), 1);
+    mac.core.begin_decryption().unwrap();
+    mac.core.conversion_started("decrypting").unwrap();
+    mac.core.conversion_done(&[ws, doc], &[]).unwrap();
+    mac.core.conversion_finished(false).unwrap();
+    mac.core.sync_outgoing().unwrap();
+    let list = mac.core.workspace.version();
+    let (_, text) = mac.core.page_snapshot(page).unwrap().unwrap();
+    for (d, version) in [(ws, list), (doc, text)] {
+        mac.receive(Body::Subscribed(Subscribed {
+            doc: d.as_bytes().to_vec(),
+            head_seq: 2,
+            writable: true,
+            version: version.encode(),
+            ..Default::default()
+        }))
+        .unwrap();
+    }
+    mac.receive(refused(doc, before[0], ErrorCode::BadEntry))
+        .unwrap();
+    mac.write(page, "even ");
+    let sent = push_ids(&mac.core.sync_outgoing().unwrap());
+    assert_eq!(sent.len(), 1, "it still goes up");
+
+    // A refusal of what it sent since does.
+    mac.receive(refused(doc, sent[0], ErrorCode::InvalidUpdate))
+        .unwrap();
+    mac.write(page, "and ");
+    assert!(push_ids(&mac.core.sync_outgoing().unwrap()).is_empty());
+}
+
+/// The server says what it has as it begins to answer, and may send something newer before it's
+/// done. This device doesn't take that for something the server lacks: sealed, it would send
+/// someone else's change as its own, which is refused.
+#[test]
+fn what_the_server_just_sent_isnt_sent_back() {
+    let (mut mac, _, page) = asked_for("the plans");
+    let doc = *page.as_uuid();
+    let mut theirs = mac.core.store.load_page(page).unwrap().0;
+    let before = theirs.version();
+    let block = theirs.order()[0];
+    theirs.insert_text(block, 0, "Bob: ").unwrap();
+    mac.receive(Body::Updates(Updates {
+        doc: doc.as_bytes().to_vec(),
+        entries: vec![Entry {
+            seq: 2,
+            data: theirs.export_updates(&before).unwrap(),
+            snapshot: false,
+        }],
+        ..Default::default()
+    }))
+    .unwrap();
+    let sent = mac
+        .receive(Body::Subscribed(Subscribed {
+            doc: doc.as_bytes().to_vec(),
+            head_seq: 2,
+            writable: true,
+            version: before.encode(),
+            ..Default::default()
+        }))
+        .unwrap();
+    assert!(push_ids(&sent).is_empty());
+    let state = mac.core.store.sync_state(&doc.to_string()).unwrap();
+    assert!(state.server_vv.includes_vv(&theirs.version()));
+}
+
+/// A device that has it wrong already gets out of it: refused, it asks for all of the document
+/// again, once, and goes on from what came.
+#[test]
+fn a_sealed_document_refused_is_fetched_again_once() {
+    let (mut mac, _, page) = Device::sealed("the plans");
+    let doc = *page.as_uuid();
+    let refuse = |mac: &mut Device| {
+        mac.write(page, "more of ");
+        let sent = push_ids(&mac.core.sync_outgoing().unwrap());
+        assert_eq!(sent.len(), 1);
+        mac.receive(refused(doc, sent[0], ErrorCode::BadEntry))
+            .unwrap()
+    };
+    let again = refuse(&mut mac);
+    assert!(matches!(
+        &again[..],
+        [ClientMessage { body: Some(client_message::Body::Subscribe(s)) }]
+            if s.encrypted && s.after_seq == 0 && s.doc == doc.as_bytes()
+    ));
+    let sent = mac.receive(subscribed(doc, false, true)).unwrap();
+    assert_eq!(push_ids(&sent).len(), 1, "what the server lacks goes up");
+    mac.receive(Body::Ack(drusite_proto::Ack {
+        doc: doc.as_bytes().to_vec(),
+        push_id: push_ids(&sent)[0],
+        seq: 2,
+        ..Default::default()
+    }))
+    .unwrap();
+    assert_eq!(refuse(&mut mac), []);
+}
+
+/// A file goes up as it's kept now: sealed under its sealed name, or readable under its own, and
+/// never one under the other's, which the server refuses for good.
+#[test]
+fn files_go_up_readable_once_encryption_is_off() {
+    let (mut mac, ws, page) = Device::sealed("the plans");
+    mac.run(Command::AddAttachment {
+        name: "a.txt".into(),
+        mime: "text/plain".into(),
+        data: "aGk=".into(),
+    });
+    let blob = crate::attachments::blob_id(b"hi");
+    let goes = |mac: &mut Device| {
+        assert_eq!(
+            mac.core.attachments_to_upload().unwrap(),
+            std::slice::from_ref(&blob)
+        );
+        let address = mac.core.attachment_address(&blob).unwrap();
+        let bytes = mac.core.attachment_for_upload(&blob).unwrap().unwrap();
+        assert_eq!(address, crate::attachments::blob_id(&bytes));
+        address == blob
+    };
+    assert!(!goes(&mut mac));
+    mac.core.begin_decryption().unwrap();
+    mac.core.conversion_started("decrypting").unwrap();
+    assert!(goes(&mut mac));
+    mac.core
+        .conversion_done(&[ws, *page.as_uuid()], &[])
+        .unwrap();
+    mac.core.conversion_finished(false).unwrap();
+    assert!(goes(&mut mac));
+}
+
+/// A page can come before its files. One the server didn't have then is asked for again before its
+/// page is converted: converted without it, nobody could get it any more.
+#[test]
+fn a_file_that_wasnt_there_is_asked_for_again_before_its_page_is_converted() {
+    let (mut mac, ws, page) = asked_for("the plans");
+    let blob = crate::attachments::blob_id(b"Bob's");
+    let doc = *page.as_uuid();
+    let mut theirs = mac.core.store.load_page(page).unwrap().0;
+    let before = theirs.version();
+    theirs
+        .set_kind(
+            theirs.order()[0],
+            &drusite_model::BlockKind::Attachment {
+                blob: blob.clone(),
+                name: "bob.png".into(),
+                mime: "image/png".into(),
+                size: 5,
+                sealed: None,
+            },
+        )
+        .unwrap();
+    mac.receive(Body::Updates(Updates {
+        doc: doc.as_bytes().to_vec(),
+        entries: vec![Entry {
+            seq: 2,
+            data: theirs.export_updates(&before).unwrap(),
+            snapshot: false,
+        }],
+        ..Default::default()
+    }))
+    .unwrap();
+    mac.core.attachment_unavailable(&blob);
+
+    mac.core.begin_encryption().unwrap();
+    mac.core.conversion_started("encrypting").unwrap();
+    mac.core.sync_outgoing().unwrap();
+    let list = mac.core.workspace.version();
+    for (d, version) in [(ws, list), (doc, theirs.version())] {
+        let mut state = mac.core.store.sync_state(&d.to_string()).unwrap();
+        state.server_seq = 2;
+        mac.core
+            .store
+            .set_sync_state(&d.to_string(), &state)
+            .unwrap();
+        // What it asked before encryption was being turned on, and since.
+        for _ in 0..2 {
+            mac.receive(Body::Subscribed(Subscribed {
+                doc: d.as_bytes().to_vec(),
+                head_seq: 2,
+                writable: true,
+                version: version.encode(),
+                ..Default::default()
+            }))
+            .unwrap();
+        }
+    }
+    let converts = |mac: &mut Device| {
+        let batch = mac.core.conversion_batch(20, None).unwrap().unwrap();
+        let docs = batch["docs"].as_array().unwrap().clone();
+        docs.iter().any(|d| d["doc"] == doc.to_string())
+    };
+    assert!(!converts(&mut mac));
+    assert_eq!(mac.core.attachments_wanted(), std::slice::from_ref(&blob));
+    // It's there by now, or it isn't: then the page goes on without it.
+    mac.core.attachment_unavailable(&blob);
+    assert!(converts(&mut mac));
+}
+
 /// The browser converts nothing itself: that the workspace is standard again it hears from the
 /// server's list, and believes once it has checked the proof.
 #[test]

@@ -53,6 +53,10 @@ pub struct Session {
     /// Pushes waiting for their `Ack`: the version each one brings the server to.
     in_flight: HashMap<u64, (Uuid, VersionVector)>,
     next_push: u64,
+    /// Subscriptions the server hasn't answered, by document, in the order they were sent: whether
+    /// each asked for it sealed. One may have been sent over another, when the document's workspace
+    /// began to be converted meanwhile; the server answers both.
+    unanswered: HashMap<Uuid, std::collections::VecDeque<bool>>,
     /// Documents that may have changed beyond what was pushed: changed locally, or just
     /// subscribed. Only these are looked at for pushing.
     dirty: HashSet<Uuid>,
@@ -686,7 +690,16 @@ impl Core {
             .sync
             .as_mut()
             .ok_or_else(|| Error::Corrupt("no session".into()))?;
-        session.subscribed.extend(new_subs);
+        for (doc, sub) in new_subs {
+            // What was pushed on a subscription before this one is settled by this one's answer.
+            session.in_flight.retain(|_, (d, _)| *d != doc);
+            session
+                .unanswered
+                .entry(doc)
+                .or_default()
+                .push_back(sub.encrypted);
+            session.subscribed.insert(doc, sub);
+        }
         Ok(out)
     }
 
@@ -1356,6 +1369,18 @@ impl Core {
             .is_some_and(|sub| sub.encrypted)
     }
 
+    /// The server answered the first subscription to `doc` it hadn't yet: whether that one asked for
+    /// it sealed.
+    fn answered(&mut self, doc: Uuid) -> Option<bool> {
+        let session = self.sync.as_mut()?;
+        let waiting = session.unanswered.get_mut(&doc)?;
+        let asked = waiting.pop_front();
+        if waiting.is_empty() {
+            session.unanswered.remove(&doc);
+        }
+        asked
+    }
+
     /// Keeps who wrote a document's changes, as the server named them, for history.
     fn keep_peers(&mut self, doc: Uuid, peers: &[drusite_proto::PeerAuthor]) {
         if peers.is_empty() {
@@ -1397,6 +1422,13 @@ impl Core {
                         return Ok(Vec::new());
                     }
                     self.import_entries(doc, &u.entries)?;
+                    if let Some(sub) = self.sync.as_mut().and_then(|s| s.subscribed.get_mut(&doc)) {
+                        for entry in &u.entries {
+                            let version =
+                                drusite_crdt::blob_version(&entry.data).map_err(Error::from)?;
+                            sub.seen.merge(&version);
+                        }
+                    }
                 }
                 self.keep_peers(doc, &u.peers);
                 // Pages another device made appear in the workspace: subscribe to them.
@@ -1410,6 +1442,7 @@ impl Core {
                 if self.is_elsewhere(doc) {
                     return Ok(self.other_subscribed(doc, &s)?);
                 }
+                let asked = self.answered(doc);
                 if self.store.is_elsewhere(&doc.to_string())?
                     || (s.encrypted && !self.asked_sealed(doc))
                 {
@@ -1421,6 +1454,11 @@ impl Core {
                         .as_ref()
                         .and_then(|x| x.subscribed.get(&doc))
                         .is_some_and(|sub| sub.encrypted);
+                    if sealed && asked == Some(false) {
+                        // It answers what this device asked before it asked for it sealed, whose
+                        // answer is still to come.
+                        return Ok(Vec::new());
+                    }
                     if sealed || !self.is_readable(doc)? {
                         return self.refuse_readable(doc);
                     }
@@ -1508,7 +1546,7 @@ impl Core {
                         // All the server has came: that's what the next push starts from, whatever
                         // this device remembers sending.
                         if from_start || went_back {
-                            state.server_vv = seen;
+                            state.server_vv = seen.clone();
                             if s.created
                                 && let Some(version) = &create_version
                             {
@@ -1518,9 +1556,11 @@ impl Core {
                     }
                     if !s.version.is_empty() {
                         // The server says exactly what its log holds: that, not this device's
-                        // own bookkeeping, is what the next push starts from.
+                        // own bookkeeping, is what the next push starts from. It may have said so
+                        // before the last of what it sent.
                         state.server_vv = VersionVector::decode(&s.version)
                             .map_err(|e| Error::Corrupt(format!("the server's version: {e}")))?;
+                        state.server_vv.merge(&seen);
                     } else if s.created
                         && let Some(version) = &create_version
                     {
@@ -1612,6 +1652,16 @@ impl Core {
                 };
                 if self.is_elsewhere(doc) {
                     return Ok(self.other_refused(doc)?);
+                }
+                if e.push_id == 0 {
+                    self.answered(doc);
+                } else if self
+                    .sync
+                    .as_ref()
+                    .is_some_and(|s| !s.in_flight.contains_key(&e.push_id))
+                {
+                    // Pushed before the document was subscribed to again: that settles it.
+                    return Ok(Vec::new());
                 }
                 if code == ErrorCode::Encrypted {
                     return Ok(self.resubscribe_encrypted(doc)?);
@@ -1826,6 +1876,16 @@ impl Core {
                 self.store.set_sync_state(&key, &state)?;
             }
         }
+        // A sealed document's server can't say what it has. This device may have it wrong, and have
+        // sent someone else's changes with its own: all of it comes again, once.
+        if code == ErrorCode::BadEntry
+            && self.sync.as_ref().is_some_and(|s| {
+                !s.refetched.contains(&doc) && s.subscribed.get(&doc).is_some_and(|x| x.encrypted)
+            })
+        {
+            self.fetch_from_start(doc)?;
+            return self.sync_subscribe_missing();
+        }
         let Some(session) = self.sync.as_mut() else {
             return Ok(Vec::new());
         };
@@ -1915,7 +1975,13 @@ impl Core {
         let corrupt = |e: crate::api::ApiError| Error::Corrupt(e.message);
         if self.is_readable(doc)? {
             // Subscribed as standard and still refused: nothing more to try now.
-            return Ok(Vec::new());
+            if !self.asked_sealed(doc) {
+                return Ok(Vec::new());
+            }
+            if let Some(session) = self.sync.as_mut() {
+                session.subscribed.remove(&doc);
+            }
+            return Ok(self.sync_subscribe_missing()?);
         }
         let proofs = self.proofs();
         crate::e2ee::take_proofs(&mut self.store, &proofs).map_err(corrupt)?;
@@ -2518,7 +2584,8 @@ mod tests {
         let state = mac.store.sync_state(&ws.to_string()).unwrap();
         assert!(!state.server_vv.includes_vv(&mac.workspace.version()));
         mac.mark_changed(*ws.as_uuid());
-        assert_eq!(push_ids(&mac.sync_outgoing().unwrap()).len(), 1);
+        let third = push_ids(&mac.sync_outgoing().unwrap());
+        assert_eq!(third.len(), 1);
 
         // "Missing dependencies" says what the server has, and pushes again from there at once.
         let again = mac
@@ -2526,7 +2593,7 @@ mod tests {
                 code: ErrorCode::MissingDependencies as i32,
                 message: "gap".into(),
                 doc: doc.clone(),
-                push_id: 99,
+                push_id: third[0],
                 version: VersionVector::default().encode(),
             })))
             .unwrap();
