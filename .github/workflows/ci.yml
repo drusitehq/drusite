@@ -97,7 +97,7 @@ jobs:
       # one of Gradle's published wrappers, on every change, before a release builds from it.
       # Here rather than in android.yml (which runs only for a release) so that OpenSSF
       # Scorecard's Binary-Artifacts check sees it pass on main's latest commit.
-      - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
   # The UI, built once: the desktop app embeds it, so every job that compiles drusite-app needs
   # it, and it's the same on every OS. They download this instead of each building their own.
@@ -145,7 +145,7 @@ jobs:
         with:
           persist-credentials: false
       # Before the Dev Drive moves CARGO_HOME, so it lands in the cargo bin that's on the PATH.
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         with:
           tool: cargo-nextest@0.9.152
       # Windows Defender scans every file a build writes on NTFS; a Dev Drive (ReFS, trusted, so
@@ -250,7 +250,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         with:
           tool: cargo-nextest@0.9.152
       - name: Only the pinned Rust
@@ -601,7 +601,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         with:
           tool: cargo-deny@0.22.1,cargo-vet@0.10.3,cargo-audit@0.23.0
       - name: cargo deny
